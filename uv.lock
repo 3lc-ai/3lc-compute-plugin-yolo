@@ -92,7 +92,7 @@ umap = [
 
 [[package]]
 name = "3lc-compute-plugin-sdk"
-version = "0.7.0.20261120163521.64.1"
+version = "0.7.0.dev6601"
 source = { registry = "https://pypi.3lc.ai/repositories/prereleases/" }
 dependencies = [
     { name = "3lc", extra = ["pandas"] },
@@ -100,9 +100,9 @@ dependencies = [
     { name = "multidict" },
     { name = "uvicorn" },
 ]
-sdist = { url = "https://pypi.3lc.ai/repositories/prereleases/3lc-compute-plugin-sdk/3lc_compute_plugin_sdk-0.7.0.20261120163521.64.1.tar.gz" }
+sdist = { url = "https://pypi.3lc.ai/repositories/prereleases/3lc-compute-plugin-sdk/3lc_compute_plugin_sdk-0.7.0.dev6601.tar.gz" }
 wheels = [
-    { url = "https://pypi.3lc.ai/repositories/prereleases/3lc-compute-plugin-sdk/3lc_compute_plugin_sdk-0.7.0.20261120163521.64.1-py3-none-any.whl" },
+    { url = "https://pypi.3lc.ai/repositories/prereleases/3lc-compute-plugin-sdk/3lc_compute_plugin_sdk-0.7.0.dev6601-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -131,9 +131,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "3lc", specifier = ">=3.5.0.dev149866,<4.0.0", index = "https://pypi.3lc.ai/repositories/prereleases/" },
-    { name = "3lc", extras = ["pacmap", "umap"], marker = "extra == 'yolo'", specifier = ">=3.5.0.dev149866,<4.0.0", index = "https://pypi.3lc.ai/repositories/prereleases/" },
-    { name = "3lc-compute-plugin-sdk", specifier = ">=0.7.0.20261120163521,<0.8.0", index = "https://pypi.3lc.ai/repositories/prereleases/" },
+    { name = "3lc", specifier = ">=3.5.0.dev0,<4.0.0", index = "https://pypi.3lc.ai/repositories/prereleases/" },
+    { name = "3lc", extras = ["pacmap", "umap"], marker = "extra == 'yolo'", specifier = ">=3.5.0.dev0,<4.0.0", index = "https://pypi.3lc.ai/repositories/prereleases/" },
+    { name = "3lc-compute-plugin-sdk", specifier = ">=0.7.0.dev0,<0.8.0", index = "https://pypi.3lc.ai/repositories/prereleases/" },
     { name = "3lc-ultralytics", marker = "extra == 'yolo'", specifier = ">=0.5.4" },
     { name = "torch", marker = "(sys_platform == 'linux' and extra == 'yolo') or (sys_platform == 'win32' and extra == 'yolo')", index = "https://download.pytorch.org/whl/cu126" },
     { name = "torch", marker = "sys_platform != 'linux' and sys_platform != 'win32' and extra == 'yolo'" },
