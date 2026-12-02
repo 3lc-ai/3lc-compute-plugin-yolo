@@ -107,11 +107,12 @@ wheels = [
 
 [[package]]
 name = "3lc-compute-plugin-yolo"
-version = "0.3.1"
+version = "0.3.3"
 source = { editable = "." }
 dependencies = [
     { name = "3lc" },
     { name = "3lc-compute-plugin-sdk" },
+    { name = "pydantic" },
 ]
 
 [package.optional-dependencies]
@@ -133,8 +134,9 @@ dev = [
 requires-dist = [
     { name = "3lc", specifier = ">=3.5.0.dev0,<4.0.0", index = "https://pypi.3lc.ai/repositories/prereleases/" },
     { name = "3lc", extras = ["pacmap", "umap"], marker = "extra == 'yolo'", specifier = ">=3.5.0.dev0,<4.0.0", index = "https://pypi.3lc.ai/repositories/prereleases/" },
-    { name = "3lc-compute-plugin-sdk", specifier = ">=0.7.0.dev0,<0.9.0", index = "https://pypi.3lc.ai/repositories/prereleases/" },
+    { name = "3lc-compute-plugin-sdk", specifier = ">=0.7.0.dev0,<0.10.0", index = "https://pypi.3lc.ai/repositories/prereleases/" },
     { name = "3lc-ultralytics", marker = "extra == 'yolo'", specifier = ">=0.5.4" },
+    { name = "pydantic", specifier = ">=2,<3" },
     { name = "torch", marker = "(sys_platform == 'linux' and extra == 'yolo') or (sys_platform == 'win32' and extra == 'yolo')", index = "https://download.pytorch.org/whl/cu126" },
     { name = "torch", marker = "sys_platform != 'linux' and sys_platform != 'win32' and extra == 'yolo'" },
     { name = "torchvision", marker = "(sys_platform == 'linux' and extra == 'yolo') or (sys_platform == 'win32' and extra == 'yolo')", index = "https://download.pytorch.org/whl/cu126" },

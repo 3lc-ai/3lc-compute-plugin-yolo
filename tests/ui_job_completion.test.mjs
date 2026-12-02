@@ -151,7 +151,7 @@ test(`an accepted job is tracked with ${hasSubmitted ? "new" : "older"} preset h
   Object.assign(h.context, {
     trPresets: hasSubmitted ? { submitted: () => { draftsCleared++; } } : {},
     _trSubmitting: false, trStartBlocker: () => "", trGate: () => {},
-    trCollectFormData: () => data, trBuildRunBody: () => ({ project_config: data }),
+    trCollectFormData: () => data, trBuildRunBody: async () => ({ project_config: data }),
   });
   h.context.PluginJobs.start = async () => { submits++; return { job_id: "submitted-job" }; };
   h.context.trStartTraining();
@@ -167,3 +167,12 @@ test(`an accepted job is tracked with ${hasSubmitted ? "new" : "older"} preset h
   assert.equal(h.element("tr-current-status").textContent, "completed");
 });
 }
+
+test("the running panel shows the stored run name as soon as the host reports it", () => {
+  const h = harness();
+  h.event("epoch_progress", epoch("job-a", 1));
+  h.jobUpdate({ id: "job-a", status: "running", title: "Generated actual name",
+    run_url: "s3://bucket/project/runs/Generated%20actual%20name", progress: { percent: 2 } });
+  assert.equal(h.element("tr-current-label").textContent, "Generated actual name");
+  assert.equal(h.element("tr-current-status").textContent, "running");
+});

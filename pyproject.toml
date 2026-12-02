@@ -13,7 +13,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "3lc-compute-plugin-yolo"
-version = "0.3.1"
+version = "0.3.3"
 description = "Ultralytics YOLO training plugin for the 3LC compute service."
 readme = "README-wheel.md"
 requires-python = ">=3.11"
@@ -26,7 +26,8 @@ license = "AGPL-3.0-only"
 # those lines resolve; the release job writes the release floors (scripts/release_floors.py).
 dependencies = [
     "3lc>=3.5.0.dev0,<4.0.0",
-    "3lc-compute-plugin-sdk>=0.7.0.dev0,<0.9.0",
+    "pydantic>=2,<3",
+    "3lc-compute-plugin-sdk>=0.7.0.dev0,<0.10.0",
 ]
 
 # The plugin's heavy stack — installed ONLY into the provisioned venv (uv sync --extra yolo, or

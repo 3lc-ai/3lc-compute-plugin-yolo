@@ -4,6 +4,13 @@ The **Ultralytics YOLO training** plugin for the [3LC compute service](https://g
 fine-tune [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) models on your data with
 live metrics, SocketIO progress, and experiment tracking.
 
+## YOLO settings and MCP
+
+The Hub form and MCP tools both submit settings to the plugin's `POST /configuration` endpoint.
+Edit the field definitions in `src/tlc_plugin_yolo/fields.py` or validation in `configuration.py`.
+After a schema change, run `python scripts/mcp_manifest.py` in the plugin environment.
+The configuration tests check that the packaged MCP declaration matches the schema.
+
 ## Licensing
 
 A standalone, venv-isolated plugin distribution, licensed **AGPL-3.0-only**: this plugin links

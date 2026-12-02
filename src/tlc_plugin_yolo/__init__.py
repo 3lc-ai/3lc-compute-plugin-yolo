@@ -79,6 +79,19 @@ class YoloPlugin(ComputePlugin):
 
             ui_path = Path(__file__).resolve().parent / "ui.html"
             raw = ui_path.read_text(encoding="utf-8")
+            from tlc_plugin_yolo.configuration import FileSettings
+            from tlc_plugin_yolo.fields import PCA_MAX_DIM
+
+            controls = FileSettings.model_json_schema()["properties"]
+            workers = controls["workers"]
+            for marker, value in {
+                "__WORKER_DEFAULT__": workers["default"],
+                "__WORKER_MIN__": workers["minimum"],
+                "__WORKER_MAX__": workers["maximum"],
+                "__PCA_MAX_DIM__": PCA_MAX_DIM,
+                "__COPY_CHECKED__": "checked" if controls["copy_model_to_run"]["default"] else "",
+            }.items():
+                raw = raw.replace(marker, str(value))
             self._ui_cache = inject_scripts(raw, data_source_ui_script(), preset_ui_script())
         return self._ui_cache
 
@@ -208,9 +221,13 @@ class YoloPlugin(ComputePlugin):
             return result
 
         # ── Model callbacks wired to ctx ──
-        # Captures the run URL parsed from on_status messages (the runner did this on
-        # the job object) so it survives into the completion / cancellation paths.
-        _run_state: dict[str, Any] = {"run_url": None, "tlc_run_name": project.run_name or ""}
+        published_url = ""
+
+        def publish_run(url: str) -> None:
+            nonlocal published_url
+            if url and url != published_url:
+                ctx.result(url)
+                published_url = url
 
         def _generic_timing(timing: dict[str, Any]) -> dict[str, Any]:
             return {
@@ -274,17 +291,6 @@ class YoloPlugin(ComputePlugin):
 
         def on_status(message: str) -> None:
             ctx.log(message)
-            # Lift the run-URL / run-name parsing the old runner did on on_status.
-            if message.startswith("Created 3LC Run: "):
-                run_path = message[len("Created 3LC Run: ") :]
-                _run_state["run_url"] = run_path
-                if not _run_state["tlc_run_name"]:
-                    _run_state["tlc_run_name"] = run_path.rstrip("/").split("/")[-1]
-                # Publish the run link the moment the run exists, so the Queue's Open
-                # link (and delete-after-stop) work mid-training, not just at the end.
-                ctx.result(run_path)
-            elif message.startswith("Run name: "):
-                _run_state["tlc_run_name"] = message[len("Run name: ") :]
             ctx.emit("job_status", {"job_id": ctx.job_id, "status": "running", "message": message})
 
         def is_cancelled() -> bool:
@@ -292,6 +298,7 @@ class YoloPlugin(ComputePlugin):
 
         callbacks = {
             "on_epoch": on_epoch,
+            "on_run": publish_run,
             "on_status": on_status,
             "is_cancelled": is_cancelled,
         }
@@ -305,7 +312,7 @@ class YoloPlugin(ComputePlugin):
         model_fn = model.collect if mode == "collect" else model.train
         result = model_fn(tables, params, callbacks)
 
-        run_url = result.get("run_url") or _run_state["run_url"]
+        run_url = result.get("run_url") or published_url
 
         if ctx.cancelled:
             # Set the 3LC run status to cancelled — use the tlc_run captured during
@@ -333,11 +340,8 @@ class YoloPlugin(ComputePlugin):
                 with contextlib.suppress(Exception):
                     store.update_last_run(project.id)
 
-        # The run link is the job's result (the Queue's Open button). Usually
-        # already published from on_status; re-publish the final value in case
-        # the model reported a different / later URL (last write wins).
         if run_url:
-            ctx.result(str(run_url))
+            publish_run(str(run_url))
 
     def get_route_handlers(self) -> list[Any]:
         """Serve YOLO's custom routes as relative Litestar handlers (host + venv).

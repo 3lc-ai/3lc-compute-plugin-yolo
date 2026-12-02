@@ -144,7 +144,7 @@
         </div>
 
         <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px">
-          <input type="checkbox" id="tr-copy-model" checked>
+          <input type="checkbox" id="tr-copy-model" __COPY_CHECKED__>
           <label for="tr-copy-model" style="cursor:pointer;font-size:10px">
             Copy best model to run folder
             <span class="text-muted">(store checkpoint alongside run data)</span>
@@ -153,7 +153,7 @@
 
         <div class="form-group" style="margin-bottom:10px">
           <label class="form-label" for="tr-workers">Worker Threads</label>
-          <input type="number" id="tr-workers" class="form-control" value="8" min="0" max="32" style="width:80px">
+          <input type="number" id="tr-workers" class="form-control" value="__WORKER_DEFAULT__" min="__WORKER_MIN__" max="__WORKER_MAX__" style="width:80px">
           <div class="form-help">Number of dataloader worker threads. 0 = main thread only. Higher values speed up data loading on multi-core machines.</div>
         </div>
 
@@ -375,6 +375,7 @@ function trTrackJob(jobId) {
   _trUntrack = PluginJobs.track(_YOLO_NS, jobId, {
     onUpdate: function(job) {
       if (job.id !== _currentJobId) return;
+      if (job.run_url && job.title) document.getElementById("tr-current-label").textContent = job.title;
       var progress = job.progress || {};
       if (progress.label) document.getElementById("tr-epoch-label").textContent = progress.label;
       if (typeof progress.percent === "number") {
@@ -541,7 +542,8 @@ function trDefaultFormData() {
   return {
     run_name: "", project_name: "", model_name: "", mode: "train", task_type: "",
     train_table_url: "", val_table_url: "", use_latest: false,
-    params: { copy_model_to_run: true, workers: 8 },
+    params: { copy_model_to_run: document.getElementById("tr-copy-model").defaultChecked,
+      workers: Number(document.getElementById("tr-workers").defaultValue) },
   };
 }
 
@@ -594,8 +596,8 @@ function trApplyFormData(values, resolvedTable) {
   document.getElementById("tr-val-url").value = values.val_table_url || "";
   document.getElementById("tr-use-latest").checked = !!values.use_latest;
   document.getElementById("tr-pretrained-url").value = params.pretrained_model_url || "";
-  document.getElementById("tr-copy-model").checked = params.copy_model_to_run !== false;
-  document.getElementById("tr-workers").value = params.workers != null ? params.workers : 8;
+  document.getElementById("tr-copy-model").checked = params.copy_model_to_run ?? document.getElementById("tr-copy-model").defaultChecked;
+  document.getElementById("tr-workers").value = params.workers ?? document.getElementById("tr-workers").defaultValue;
   detectedTask = values.task_type || null;
   trTaskError = "";
   trDetecting = !!document.getElementById("tr-train-url").value.trim();
@@ -655,8 +657,8 @@ function trCollectFormData() {
   var pretrainedUrl = document.getElementById("tr-pretrained-url").value.trim();
   if (pretrainedUrl) params.pretrained_model_url = pretrainedUrl;
   params.copy_model_to_run = document.getElementById("tr-copy-model").checked;
-  params.workers = parseInt(document.getElementById("tr-workers").value, 10);
-  if (isNaN(params.workers) || params.workers < 0) params.workers = 8;
+  var workers = document.getElementById("tr-workers");
+  params.workers = Number(workers.value || workers.defaultValue);
 
   return {
     run_name: document.getElementById("tr-run-name").value.trim(),
@@ -671,30 +673,15 @@ function trCollectFormData() {
   };
 }
 
-// Shared copy planning consumes an advisory size, not YOLO-specific parameter names.
-// Mirror train()'s last key=value override without changing the training configuration.
-function trEffectiveImageCopySize(params) {
-  params = params || {};
-  var value = params.imgsz == null || params.imgsz === "" ? "640" : String(params.imgsz);
-  String(params.extra_args || "").trim().split(/\s+/).forEach(function (token) {
-    var split = token.indexOf("=");
-    if (split >= 0 && token.slice(0, split).trim() === "imgsz") value = token.slice(split + 1);
-  });
-  if (!/^[+-]?\d+$/.test(value.trim())) return null;
-  var size = Number(value);
-  return Number.isInteger(size) && size >= 32 && size <= 8192 ? size : null;
-}
-
+// Use the same validated job configuration for planning and submission.
 function trBuildRunBody(data) {
-  data = data || trCollectFormData();
-  var presetId = trPresets ? trPresets.presetId() : "";
-  return {
-    project_id: presetId,
-    project_name: data.project_name || "",
-    project_config: Object.assign({}, data, { id: presetId, name: trPresets ? trPresets.presetName() : "" }),
-    image_resize_max_edge: data.use_latest ? null : trEffectiveImageCopySize(data.mode === "collect"
-      ? Object.assign({}, data.params, { extra_args: "" }) : data.params),
-  };
+  return _trPost("/api/plugins/yolo/configuration", Object.assign({}, data, {
+    id: trPresets ? trPresets.presetId() || "" : "",
+    name: trPresets ? trPresets.presetName() || "" : "",
+  })).then(function(result) {
+    if (!result || !result.params) throw new Error(result && (result.detail || result.error) || "Invalid YOLO settings");
+    return result.params;
+  });
 }
 
 var _trImageCopyTimer = null;
@@ -712,9 +699,8 @@ function trCheckImageCopySize() {
   if (!note || !window.PLUGIN_API || typeof PLUGIN_API.planRun !== "function") return Promise.resolve();
   var data = trCollectFormData();
   if (!data.train_table_url || !data.model_name) { note.style.display = "none"; _trImageCopyLastKey = ""; return Promise.resolve(); }
-  var body = trBuildRunBody(data);
   var target = typeof PLUGIN_API.getRunTarget === "function" ? PLUGIN_API.getRunTarget() : {};
-  var key = JSON.stringify([body, target.target, target.node_id]);
+  var key = JSON.stringify([data, target.target, target.node_id]);
   if (key === _trImageCopyLastKey) return Promise.resolve();
   var request = ++_trImageCopyRequest;
   note.style.display = "none";
@@ -724,8 +710,10 @@ function trCheckImageCopySize() {
     note.style.display = "";
     return Promise.resolve();
   }
-  if (body.image_resize_max_edge === null) return Promise.resolve();
-  return PLUGIN_API.planRun(body).then(function (plan) {
+  return trBuildRunBody(data).then(function(body) {
+    if (request !== _trImageCopyRequest || body.image_resize_max_edge === null) return null;
+    return PLUGIN_API.planRun(body);
+  }).then(function (plan) {
     if (request !== _trImageCopyRequest || note !== document.getElementById("tr-image-copy-size-note")) return;
     _trImageCopyLastKey = key;
     var info = plan && plan.image_resize;
@@ -1073,7 +1061,7 @@ function trRenderParamFields(allFields, savedValues) {
           input.className = "form-control";
           f.options.forEach(function(opt) {
             // Filter by detected task if option has a task tag
-            if (opt.task && detectedTask && opt.task !== detectedTask) return;
+            if (opt.task && detectedTask && detectedTask !== "unknown" && opt.task !== detectedTask) return;
             var o = document.createElement("option");
             o.value = opt.value;
             o.textContent = opt.label;
@@ -1227,7 +1215,7 @@ function trRenderParamFields(allFields, savedValues) {
           input.className = "form-control";
           f.options.forEach(function(opt) {
             // Filter by detected task if option has a task tag
-            if (opt.task && detectedTask && opt.task !== detectedTask) return;
+            if (opt.task && detectedTask && detectedTask !== "unknown" && opt.task !== detectedTask) return;
             var o = document.createElement("option");
             o.value = opt.value;
             o.textContent = opt.label;
@@ -1284,8 +1272,8 @@ function trRenderParamFields(allFields, savedValues) {
             if (isPca && old.tagName === 'SELECT') {
               var num = document.createElement('input');
               num.type = 'number'; num.className = 'form-control';
-              num.min = 0; num.max = 512; num.step = 1;
-              num.value = parseInt(curVal, 10) || 2;
+              num.min = 0; num.max = __PCA_MAX_DIM__; num.step = 1;
+              num.value = curVal === "" ? 2 : Number(curVal);
               num.dataset.paramId = pid;
               num.addEventListener('input', trScheduleAutoSave);
               num.addEventListener('change', trScheduleAutoSave);
@@ -1375,11 +1363,10 @@ function trStartTraining() {
   // needs no local project store (SDK guide, "Run-body conventions for remote workers").
   // The preset's id and name are set while the form is unchanged from it, so the job card
   // can name it, and empty otherwise. A run never saves a preset.
-  var body = trBuildRunBody(data);
   // One run per press: Start stays disabled until the run request answers.
   _trSubmitting = true;
   trGate();
-  PluginJobs.start("yolo", body)
+  trBuildRunBody(data).then(function(body) { return PluginJobs.start("yolo", body); })
     .then(function(trainResp) {
       _trSubmitting = false;
       trGate();

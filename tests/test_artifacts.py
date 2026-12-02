@@ -98,6 +98,7 @@ def training(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
                 message = "training failed before start"
                 raise RuntimeError(message)
             self.callbacks["on_train_start"](self.trainer)
+            logs.append("first batch")
             if outcome[0] == "failure":
                 message = "training failed"
                 raise RuntimeError(message)
@@ -108,8 +109,13 @@ def training(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
         def collect(self, **kwargs: Any) -> None:
             output = Path(kwargs["project"]) / kwargs["name"]
             assert kwargs["exist_ok"] is True
+            self.callbacks["on_val_start"](SimpleNamespace(_run=run))
+            logs.append("first batch")
             (output / "results.csv").write_text("collected\n")
-            self.tlc_run = run
+            if outcome[0] == "active-run-only":
+                backend.active_run = lambda: run
+            else:
+                self.tlc_run = run
 
     outcome = ["success"]
     integration = ModuleType("tlc_ultralytics")
@@ -135,6 +141,14 @@ def training(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     return SimpleNamespace(
         model=yolo.YOLOModel(), params=params, callbacks=callbacks, metadata=metadata, outcome=outcome, logs=logs
     )
+
+
+@pytest.mark.parametrize("mode", ["train", "collect"])
+def test_actual_run_is_reported_before_the_first_batch(training: Any, mode: str) -> None:
+    training.callbacks["on_run"] = training.logs.append
+    result = getattr(training.model, mode)({"train": "table"}, training.params, training.callbacks)
+    assert result["run_url"] == "s3://project/run"
+    assert training.logs.index(result["run_url"]) < training.logs.index("first batch")
 
 
 @pytest.mark.parametrize("outcome", ["success", "failure", "early-failure", "cancel"])
@@ -199,7 +213,10 @@ def test_failure_before_run_creation_logs_planned_and_actual_outputs(training: A
     assert (chosen / "results.csv").exists()
 
 
-def test_collection_uses_durable_outputs(training: Any) -> None:
-    training.model.collect({"train": "table"}, training.params, training.callbacks)
+@pytest.mark.parametrize("source", ["success", "active-run-only"])
+def test_collection_uses_durable_outputs(training: Any, source: str) -> None:
+    training.outcome[0] = source
+    result = training.model.collect({"train": "table"}, training.params, training.callbacks)
     output = Path(training.metadata["ultralytics_output_dir"])
     assert (output / "results.csv").read_text() == "collected\n"
+    assert result["run_url"] == "s3://project/run"

@@ -1,0 +1,374 @@
+{
+  "tools": [
+    {
+      "name": "run",
+      "title": "Run Ultralytics YOLO",
+      "description": "Train YOLO or collect predictions and metrics on 3LC tables with the Hub settings.",
+      "inputSchema": {
+        "$defs": {
+          "Parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "pretrained_model_url": {
+                "default": "",
+                "maxLength": 4096,
+                "title": "Pretrained Model Url",
+                "type": "string"
+              },
+              "copy_model_to_run": {
+                "default": true,
+                "title": "Copy Model To Run",
+                "type": "boolean"
+              },
+              "workers": {
+                "default": 8,
+                "maximum": 32,
+                "minimum": 0,
+                "title": "Workers",
+                "type": "integer"
+              },
+              "model": {
+                "default": "yolov8n.pt",
+                "description": "Pre-trained model checkpoint.",
+                "enum": [
+                  "yolov8n.pt",
+                  "yolov8s.pt",
+                  "yolov8m.pt",
+                  "yolov8l.pt",
+                  "yolov8x.pt",
+                  "yolo11n.pt",
+                  "yolo11s.pt",
+                  "yolo11m.pt",
+                  "yolo11l.pt",
+                  "yolo11x.pt",
+                  "yolov8n-seg.pt",
+                  "yolov8s-seg.pt",
+                  "yolov8m-seg.pt",
+                  "yolov8l-seg.pt",
+                  "yolov8x-seg.pt",
+                  "yolo11n-seg.pt",
+                  "yolo11s-seg.pt",
+                  "yolo11m-seg.pt",
+                  "yolo11l-seg.pt",
+                  "yolo11x-seg.pt",
+                  "yolov8n-cls.pt",
+                  "yolov8s-cls.pt",
+                  "yolov8m-cls.pt",
+                  "yolov8l-cls.pt",
+                  "yolov8x-cls.pt",
+                  "yolo11n-cls.pt",
+                  "yolo11s-cls.pt",
+                  "yolo11m-cls.pt",
+                  "yolo11l-cls.pt",
+                  "yolo11x-cls.pt",
+                  "yolov8n-pose.pt",
+                  "yolov8s-pose.pt",
+                  "yolov8m-pose.pt",
+                  "yolov8l-pose.pt",
+                  "yolov8x-pose.pt",
+                  "yolo11n-pose.pt",
+                  "yolo11s-pose.pt",
+                  "yolo11m-pose.pt",
+                  "yolo11l-pose.pt",
+                  "yolo11x-pose.pt",
+                  "yolov8n-obb.pt",
+                  "yolov8s-obb.pt",
+                  "yolov8m-obb.pt",
+                  "yolov8l-obb.pt",
+                  "yolov8x-obb.pt",
+                  "yolo11n-obb.pt",
+                  "yolo11s-obb.pt",
+                  "yolo11m-obb.pt",
+                  "yolo11l-obb.pt",
+                  "yolo11x-obb.pt"
+                ],
+                "title": "Checkpoint",
+                "type": "string"
+              },
+              "epochs": {
+                "default": 50,
+                "description": "",
+                "maximum": 1000,
+                "minimum": 1,
+                "title": "Epochs",
+                "type": "integer"
+              },
+              "batch": {
+                "default": 16,
+                "description": "",
+                "maximum": 512,
+                "minimum": 1,
+                "title": "Batch Size",
+                "type": "integer"
+              },
+              "imgsz": {
+                "default": 640,
+                "description": "",
+                "maximum": 1280,
+                "minimum": 32,
+                "title": "Image Size",
+                "type": "integer"
+              },
+              "lr0": {
+                "default": 0.01,
+                "description": "",
+                "maximum": 1.0,
+                "minimum": 0.0001,
+                "title": "Initial LR",
+                "type": "number"
+              },
+              "lrf": {
+                "default": 0.01,
+                "description": "Final LR = lr0 * lrf.",
+                "maximum": 1.0,
+                "minimum": 0.0001,
+                "title": "Final LR Factor",
+                "type": "number"
+              },
+              "optimizer": {
+                "default": "auto",
+                "description": "",
+                "enum": [
+                  "auto",
+                  "SGD",
+                  "Adam",
+                  "AdamW"
+                ],
+                "title": "Optimizer",
+                "type": "string"
+              },
+              "patience": {
+                "default": 50,
+                "description": "Early stopping patience (0 = disabled).",
+                "maximum": 500,
+                "minimum": 0,
+                "title": "Patience",
+                "type": "integer"
+              },
+              "device": {
+                "default": "",
+                "description": "'' (auto), 'cpu', '0', '0,1', etc.",
+                "maxLength": 4096,
+                "title": "Device",
+                "type": "string"
+              },
+              "extra_args": {
+                "default": "",
+                "description": "Additional YOLO args as key=value pairs, e.g. cos_lr=True weight_decay=0.001 warmup_epochs=5",
+                "maxLength": 4096,
+                "title": "Extra Arguments",
+                "type": "string"
+              },
+              "image_embeddings_dim": {
+                "default": "2",
+                "description": "Image embedding dimensionality.",
+                "enum": [
+                  "0",
+                  "2",
+                  "3"
+                ],
+                "title": "Embeddings Dim",
+                "type": "string"
+              },
+              "image_embeddings_reducer": {
+                "default": "umap",
+                "description": "Reduction algorithm for image embeddings.",
+                "enum": [
+                  "umap",
+                  "pacmap"
+                ],
+                "title": "Embeddings Reducer",
+                "type": "string"
+              },
+              "conf_thres": {
+                "default": 0.1,
+                "description": "Confidence threshold for detections.",
+                "maximum": 1.0,
+                "minimum": 0.01,
+                "title": "Conf Threshold",
+                "type": "number"
+              },
+              "max_det": {
+                "default": 300,
+                "description": "Max detections collected per image.",
+                "maximum": 2000,
+                "minimum": 1,
+                "title": "Max Detections",
+                "type": "integer"
+              },
+              "sampling_weights": {
+                "default": false,
+                "description": "Use 3LC sampling weights.",
+                "title": "Sampling Weights",
+                "type": "boolean"
+              },
+              "exclude_zero_weight_training": {
+                "default": false,
+                "description": "Exclude zero-weighted samples in training.",
+                "title": "Exclude Zero (Train)",
+                "type": "boolean"
+              },
+              "exclude_zero_weight_collection": {
+                "default": false,
+                "description": "Exclude zero-weighted samples in collection.",
+                "title": "Exclude Zero (Collect)",
+                "type": "boolean"
+              },
+              "collection_disable": {
+                "default": false,
+                "description": "Disable 3LC metrics collection entirely.",
+                "title": "Disable Collection",
+                "type": "boolean"
+              },
+              "collection_val_only": {
+                "default": false,
+                "description": "Collect metrics only on the validation set (skip training set collection).",
+                "title": "Collect Val Only",
+                "type": "boolean"
+              },
+              "collection_epoch_start": {
+                "anyOf": [
+                  {
+                    "maximum": 1000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "const": "",
+                    "type": "string"
+                  }
+                ],
+                "default": "",
+                "description": "Start epoch for collection (empty = best epoch only).",
+                "title": "Collection Start Epoch"
+              },
+              "collection_epoch_interval": {
+                "default": 1,
+                "description": "Epoch interval for metrics collection.",
+                "maximum": 100,
+                "minimum": 1,
+                "title": "Collection Interval",
+                "type": "integer"
+              },
+              "instance_embeddings_dim": {
+                "default": 2,
+                "description": "Per-instance embedding dimensionality (per bounding box).",
+                "maximum": 512,
+                "minimum": 0,
+                "title": "Instance Embeddings Dim",
+                "type": "integer"
+              },
+              "instance_embeddings_reducer": {
+                "default": "umap",
+                "description": "Reduction algorithm for per-instance embeddings. PCA allows arbitrary output dimensions.",
+                "enum": [
+                  "umap",
+                  "pacmap",
+                  "pca"
+                ],
+                "title": "Instance Embeddings Reducer",
+                "type": "string"
+              },
+              "ground_truth_instance_embeddings": {
+                "default": true,
+                "description": "Collect instance embeddings for ground-truth annotations.",
+                "title": "GT Instance Embeddings",
+                "type": "boolean"
+              }
+            },
+            "title": "Parameters",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The editable YOLO form. The preset identity is display metadata only.",
+        "properties": {
+          "train_table_url": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Train Table Url",
+            "type": "string"
+          },
+          "val_table_url": {
+            "default": "",
+            "maxLength": 4096,
+            "title": "Val Table Url",
+            "type": "string"
+          },
+          "project_name": {
+            "default": "",
+            "maxLength": 4096,
+            "title": "Project Name",
+            "type": "string"
+          },
+          "run_name": {
+            "default": "",
+            "maxLength": 4096,
+            "title": "Run Name",
+            "type": "string"
+          },
+          "model_name": {
+            "const": "yolov8",
+            "default": "yolov8",
+            "title": "Model Name",
+            "type": "string"
+          },
+          "task_type": {
+            "default": "",
+            "enum": [
+              "",
+              "unknown",
+              "detection",
+              "segmentation",
+              "classification",
+              "pose",
+              "obb"
+            ],
+            "title": "Task Type",
+            "type": "string"
+          },
+          "mode": {
+            "default": "train",
+            "enum": [
+              "train",
+              "collect"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "use_latest": {
+            "default": false,
+            "title": "Use Latest",
+            "type": "boolean"
+          },
+          "params": {
+            "$ref": "#/$defs/Parameters"
+          },
+          "id": {
+            "default": "",
+            "maxLength": 160,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 4096,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "train_table_url"
+        ],
+        "title": "Configuration",
+        "type": "object"
+      },
+      "operation": {
+        "kind": "job",
+        "method": "POST",
+        "path": "/configuration"
+      }
+    }
+  ]
+}

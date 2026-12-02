@@ -16,8 +16,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from litestar import Response, get, post
+from litestar.exceptions import ValidationException
 from litestar.params import FromPath
+from pydantic import ValidationError
 
+from tlc_plugin_yolo.configuration import Configuration, prepare
 from tlc_plugin_yolo.models import MODEL_REGISTRY
 from tlc_plugin_yolo.project_store import TrainingProject
 from tlc_plugin_yolo.runtime import get_store
@@ -48,6 +51,25 @@ def _project_to_dict(p: TrainingProject) -> dict[str, Any]:
 
 def get_route_handlers() -> list[BaseRouteHandler]:
     """Build YOLO's custom route handlers (fresh per call, for per-app registration)."""
+
+    @post("/configuration", status_code=200, sync_to_thread=True)
+    def configure(data: dict[str, Any]) -> dict[str, Any]:
+        """Validate and freeze a run without starting, copying or saving anything."""
+        try:
+            config = Configuration.model_validate(data)
+            if not config.task_type:
+                detected = detect_task(config.train_table_url)
+                if detected.get("error"):
+                    raise ValidationException(detail="Cannot read the training table on the selected worker")
+                config.task_type = detected["task"]
+                config.project_name = config.project_name or detected.get("project_name", "")
+            return {"params": prepare(config)}
+        except ValidationError as exc:
+            issue = exc.errors(include_input=False)[0]
+            field = ".".join(str(part) for part in issue["loc"])
+            raise ValidationException(detail=f"{field}: {issue['msg']}" if field else issue["msg"]) from exc
+        except ValueError as exc:
+            raise ValidationException(detail=str(exc)) from exc
 
     @get("/models", sync_to_thread=True)
     def list_models() -> list[dict[str, Any]]:
@@ -152,6 +174,8 @@ def get_route_handlers() -> list[BaseRouteHandler]:
             return {"error": str(e)}
 
     return [
+        configure,
+        models_status,
         list_models,
         model_params,
         detect_task_route,
