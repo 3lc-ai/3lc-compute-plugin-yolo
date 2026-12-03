@@ -180,6 +180,13 @@ def model_fields() -> list[dict[str, Any]]:
             "group": "3LC Settings",
         },
         {
+            "id": "collect_loss",
+            "label": "Collect loss",
+            "type": "checkbox",
+            "default": False,
+            "group": "3LC Settings",
+        },
+        {
             "id": "sampling_weights",
             "label": "Sampling Weights",
             "type": "checkbox",

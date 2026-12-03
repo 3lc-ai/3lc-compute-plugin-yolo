@@ -196,6 +196,12 @@
                 "title": "Max Detections",
                 "type": "integer"
               },
+              "collect_loss": {
+                "default": false,
+                "description": "",
+                "title": "Collect loss",
+                "type": "boolean"
+              },
               "sampling_weights": {
                 "default": false,
                 "description": "Use 3LC sampling weights.",
@@ -362,6 +368,48 @@
           "train_table_url"
         ],
         "title": "Configuration",
+        "type": "object"
+      },
+      "operation": {
+        "kind": "job",
+        "method": "POST",
+        "path": "/configuration"
+      }
+    },
+    {
+      "name": "run_from_source",
+      "title": "Repeat YOLO training",
+      "description": "Restore a source run's editable settings and input revisions. Change only what was requested. Use execution for compute placement.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Repeat a recorded run with only the changes requested for this job.",
+        "properties": {
+          "source_run_url": {
+            "description": "URL of the recorded 3LC training run.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Source Run Url",
+            "type": "string"
+          },
+          "run_name": {
+            "default": "",
+            "description": "Optional new run name. Empty generates a fresh name.",
+            "maxLength": 4096,
+            "title": "Run Name",
+            "type": "string"
+          },
+          "changes": {
+            "additionalProperties": true,
+            "description": "Only requested changes. model_size accepts nano, small, medium, large or extra-large. Other keys are native YOLO fields or trainer options. Omit to inherit the source settings.",
+            "maxProperties": 64,
+            "title": "Changes",
+            "type": "object"
+          }
+        },
+        "required": [
+          "source_run_url"
+        ],
+        "title": "Replay",
         "type": "object"
       },
       "operation": {

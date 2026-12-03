@@ -312,6 +312,22 @@ class YoloPlugin(ComputePlugin):
         model_fn = model.collect if mode == "collect" else model.train
         result = model_fn(tables, params, callbacks)
 
+        saved_run = result.get("tlc_run")
+        if saved_run is not None and not ctx.cancelled:
+            # Store the caller's form and the exact resolved revisions. Host placement fields
+            # and the trainer's expanded configuration do not belong in a reusable form.
+            form = {k: getattr(project, k) for k in ("project_name", "run_name", "model_name", "mode", "task_type")}
+            form.update(
+                train_table_url=train_url,
+                val_table_url=val_url or "",
+                use_latest=False,
+                params={k: v for k, v in project.params.items() if not k.startswith("_")},
+            )
+            try:
+                saved_run.set_parameters({"3LC/form": form})
+            except Exception:
+                logger.warning("Could not record the YOLO form on the run", exc_info=True)
+
         run_url = result.get("run_url") or published_url
 
         if ctx.cancelled:

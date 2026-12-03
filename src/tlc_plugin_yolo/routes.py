@@ -56,6 +56,15 @@ def get_route_handlers() -> list[BaseRouteHandler]:
     def configure(data: dict[str, Any]) -> dict[str, Any]:
         """Validate and freeze a run without starting, copying or saving anything."""
         try:
+            if "source_run_url" in data:
+                from tlc_plugin_yolo.retraining import Replay, retraining_form
+
+                record = data.pop("source_parameters", None)
+                replay = Replay.model_validate(data)
+                if not isinstance(record, dict):
+                    msg = "The deployment could not read the source training settings"
+                    raise ValueError(msg)
+                data = retraining_form(record, replay.run_name, replay.changes)
             config = Configuration.model_validate(data)
             if not config.task_type:
                 detected = detect_task(config.train_table_url)
