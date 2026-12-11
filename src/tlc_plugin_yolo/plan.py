@@ -99,7 +99,7 @@ class Plan:
         the run kept, then fails the job with a sentence; a stop marks the run cancelled and says what it kept. A job
         that ends records on the run the request it ran (``3LC/form``), with the tables' resolved revisions.
         """
-        report = _Report(ctx)
+        report = _Report(ctx, self.request)
         work = self.trainer.collect if self.request.mode == "collect" else self.trainer.train
         try:
             outcome = work(self, ctx.project_root_url, report.callbacks)
@@ -302,8 +302,9 @@ class _Report:
     The job list draws them: progress with its timing, a metric card per validation metric, and the latest line.
     """
 
-    def __init__(self, ctx: JobContext) -> None:
+    def __init__(self, ctx: JobContext, request: YoloRequest) -> None:
         self.ctx = ctx
+        self.request = request
         self.run: Any = None
         self.epochs = 0  #: The epochs ended so far.
         self._metrics: dict[str, Any] = {}
@@ -317,13 +318,19 @@ class _Report:
         }
 
     def found(self, run: Any) -> None:
-        """The integration's run: the job's result and its ``run`` output, the first time it is seen."""
+        """The integration's run: the job's result and its ``run`` output, the first time it is seen.
+
+        The host names a job after the run its result opens, so the job then gives its title again, with the run's
+        name in it: the preset's name, the checkpoint and the mode stay on the job's card.
+        """
         if run is None or (self.run is not None and str(self.run.url) == str(run.url)):
             return
         self.run = run
         url = str(run.url)
         self.ctx.result(url)
         self.ctx.output("run", YoloRun(url=url, name=name_of(url)))
+        named = self.request.model_copy(update={"run": name_of(url)})
+        self.ctx.output("title", named.title()[:200])
 
     def epoch(self, epoch: int, total: int, metrics: dict[str, Any]) -> None:
         """A batch (its metrics carry a ``phase``) or an epoch's end, with the epoch's metrics."""

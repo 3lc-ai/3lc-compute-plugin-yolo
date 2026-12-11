@@ -234,7 +234,9 @@ def test_the_pages_body_trains_on_its_tables(harness: PluginHarness, ultralytics
     # Each epoch's validation metrics are the job card's metric cards.
     assert [(event["label"], event["value"]) for event in _of(events, "metric")] == [("mAP50(B)", 0.5)] * 2
     outputs = _outputs(events)
-    assert outputs["title"] == "first · yolov8s · Train"
+    # The host names a job after its run once there is one, and the job then names itself again, with the run's name.
+    titles = [event["value"] for event in _of(events, "output") if event["name"] == "title"]
+    assert titles == ["first · yolov8s · Train", "run-1 · yolov8s · Train"]
     assert outputs["run"] == {"url": RUN, "name": "run-1", "metrics": {"metrics/mAP50(B)": 0.5}}
     assert outputs["summary"] == {"message": "Trained yolov8s on pets/train for 2 epochs.", "details": DETAILS}
     # The job list draws everything the job tells: the job sends no events of its own.
