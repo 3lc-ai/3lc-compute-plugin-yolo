@@ -288,13 +288,29 @@ def test_without_a_validation_table_train_skips_validation_and_collect_reads_one
 def test_a_body_without_a_run_name_or_project_goes_into_the_train_tables_project(
     harness: PluginHarness, ultralytics: Ultralytics
 ) -> None:
+    ultralytics.project = "Shelter"
     for mode in ("train", "collect"):
         harness.run_job(_body(mode=mode, run="", project="", run_name="", project_name=""))
     trained, collected = ultralytics.settings
     # Training names its run itself; collection leaves the name to the integration.
     assert trained["run_name"]
     assert "run_name" not in collected
-    assert trained["project_name"] == collected["project_name"] == "Pets"
+    assert trained["project_name"] == collected["project_name"] == "Shelter"
+
+
+def test_final_metrics_that_are_not_numbers_are_left_out_of_the_run_output(
+    harness: PluginHarness, ultralytics: Ultralytics
+) -> None:
+    ultralytics.results = {"metrics/mAP50(B)": 0.5, "metrics/mAP50-95(B)": float("nan"), "fitness": float("inf")}
+    events = harness.run_job(_body())
+
+    assert events[-1] == {"event": "done", "status": "completed", "job_id": "job-1"}
+    assert _outputs(events)["run"]["metrics"] == {"metrics/mAP50(B)": 0.5}
+
+
+def test_a_collection_on_one_table_for_both_names_it_once(harness: PluginHarness) -> None:
+    events = harness.run_job(_body(mode="collect", val_table_url=TRAIN))
+    assert _outputs(events)["summary"]["message"] == "Collected 3LC metrics with yolov8s on pets/train."
 
 
 def test_a_classification_table_trains_a_classifier_without_instance_embeddings(
@@ -368,7 +384,8 @@ def test_a_latest_revision_that_cannot_be_found_is_refused(harness: PluginHarnes
 
 
 def test_a_0_2_7_preset_trains_as_it_says(harness: PluginHarness, ultralytics: Ultralytics) -> None:
-    # YOLO 0.2.7's page saved the preset; the page applies it as the list answers it, and starts it with its id.
+    # YOLO 0.2.7's page saved the preset. The body is the list's values as they come (numbers as 0.2.7 saved them)
+    # with the preset's id: what the model accepts of a stored preset. The page's own path is in test_yolo_page.
     store = ultralytics.home / ".3lc-training" / "projects"
     store.mkdir(parents=True, exist_ok=True)
     (store / f"{OLD_ID}.json").write_text(json.dumps(OLD_FORM))

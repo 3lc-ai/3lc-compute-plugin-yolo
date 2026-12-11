@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -246,7 +247,8 @@ class YOLOModel:
             metrics: dict[str, float] = {}
             for key, value in getattr(results, "results_dict", {}).items():
                 with contextlib.suppress(TypeError, ValueError):
-                    metrics[key] = float(value)
+                    if math.isfinite(number := float(value)):
+                        metrics[key] = number
             _keep_weights(plan, model, run, on_status)
             return Outcome(run, metrics)
         except (Exception, KeyboardInterrupt):

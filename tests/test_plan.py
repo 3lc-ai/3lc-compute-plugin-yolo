@@ -144,7 +144,8 @@ def test_a_table_that_cannot_be_opened_is_refused_on_its_field(tables: Ultralyti
 
 
 def test_the_run_goes_into_the_host_s_project_else_the_request_s_else_the_table_s(tables: Ultralytics) -> None:
-    assert _plan().project == "Pets"
+    tables.project = "Shelter"
+    assert _plan().project == "Shelter"
     assert _plan(project="Breeds").project == "Breeds"
     assert _plan("Breeds").project == "Breeds"
     assert _plan("Breeds", project="Breeds").project == "Breeds"

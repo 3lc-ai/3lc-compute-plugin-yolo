@@ -21,6 +21,9 @@ MODES: frozenset[str] = frozenset(get_args(Mode))
 Task = Literal["detection", "segmentation", "classification", "pose", "obb"]
 TASKS: tuple[str, ...] = get_args(Task)
 #: Ultralytics' name for each task, as ``YOLO(task=...)`` takes it.
+#: A saved preset's id: the name of its file in the preset store, so it names no file outside it.
+PRESET_ID = re.compile(r"[\w-]+")
+
 ULTRALYTICS_TASKS: Mapping[str, str] = {
     "detection": "detect",
     "segmentation": "segment",
@@ -294,7 +297,7 @@ class YoloRequest(RunRequest):
     @field_validator("config_id")
     @classmethod
     def _a_presets_id(cls, value: str) -> str:
-        if not re.fullmatch(r"[\w-]*", value):
+        if value and not PRESET_ID.fullmatch(value):
             msg = "This is not the id of a saved preset: leave it empty"
             raise ValueError(msg)
         return value

@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from litestar import get, post
+from litestar.exceptions import ValidationException
 from litestar.params import FromPath
 
 from tlc_plugin_yolo.project_store import ProjectStore, TrainingProject
@@ -30,7 +31,10 @@ def get_route_handlers() -> list[BaseRouteHandler]:
 
     @post("/projects", status_code=200, sync_to_thread=True)
     def save_project(data: dict[str, Any]) -> dict[str, Any]:
-        project = ProjectStore().save_project(TrainingProject.from_dict({"name": "Untitled", **data}))
+        try:
+            project = ProjectStore().save_project(TrainingProject.from_dict({"name": "Untitled", **data}))
+        except ValueError as refused:
+            raise ValidationException(str(refused)) from None
         return {"id": project.id, "created": project.created}
 
     @post("/projects/{project_id:str}/delete", status_code=200, sync_to_thread=True)

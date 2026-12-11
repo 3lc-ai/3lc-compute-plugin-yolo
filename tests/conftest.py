@@ -127,6 +127,8 @@ class Ultralytics:
             choose a label column among more than one, whatever their types.
         nameless: The tables whose labels name no classes.
         best: Training leaves a ``best.pt``.
+        results: What a finished training answers (``results_dict``), its final metrics.
+        project: The project every table is in.
         between_batches: Called after each batch, e.g. to stop the job part-way.
         failure: Raised by ``train`` or ``collect`` after the first batch.
     """
@@ -144,6 +146,8 @@ class Ultralytics:
     annotations: dict[str, dict[str, str]] = field(default_factory=dict)
     nameless: set[str] = field(default_factory=set)
     best: bool = False
+    results: dict[str, Any] = field(default_factory=lambda: {"metrics/mAP50(B)": 0.5})
+    project: str = "Pets"
     between_batches: Any = None
     failure: BaseException | None = None
 
@@ -153,7 +157,7 @@ class Ultralytics:
             raise FileNotFoundError(message)
         return Table(
             url,
-            "Pets",
+            self.project,
             self.latest.get(url, url),
             self.tables[url],
             annotations=self.annotations.get(url, {}),
@@ -220,7 +224,7 @@ def _integration(world: Ultralytics) -> tuple[ModuleType, ModuleType]:
                 self.callbacks["on_fit_epoch_end"](self.trainer)
                 if self.trainer.stop:
                     break
-            return SimpleNamespace(results_dict={"metrics/mAP50(B)": 0.5})
+            return SimpleNamespace(results_dict=dict(world.results))
 
         def collect(self, **kwargs: Any) -> None:
             self.calls["collect"] = _seen(kwargs)

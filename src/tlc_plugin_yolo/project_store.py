@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from tlc_plugin_yolo.request import CHECKPOINTS, YoloRequest
+from tlc_plugin_yolo.request import CHECKPOINTS, PRESET_ID, YoloRequest
 
 #: What a saved preset names that the request doesn't: the preset itself, its times, and 0.2.7's one model and the
 #: task it detected.
@@ -88,8 +88,9 @@ class ProjectStore:
             self._dir = Path.home() / ".3lc-training" / "projects"
         self._dir.mkdir(parents=True, exist_ok=True)
 
-    def _path(self, project_id: str) -> Path:
-        return self._dir / f"{project_id}.json"
+    def _path(self, project_id: str) -> Path | None:
+        """The file of the preset ``project_id``; none for an id that would name a file outside the store."""
+        return self._dir / f"{project_id}.json" if PRESET_ID.fullmatch(project_id) else None
 
     def list_projects(self) -> list[TrainingProject]:
         """Return all saved projects, newest first."""
@@ -107,7 +108,7 @@ class ProjectStore:
     def get_project(self, project_id: str) -> TrainingProject | None:
         """Load a project by id."""
         path = self._path(project_id)
-        if not path.exists():
+        if path is None or not path.exists():
             return None
         try:
             with open(path) as f:
@@ -132,14 +133,18 @@ class ProjectStore:
             project.id = str(uuid.uuid4())
         if not project.created:
             project.created = datetime.now(UTC).isoformat()
-        with open(self._path(project.id), "w") as f:
+        path = self._path(project.id)
+        if path is None:
+            msg = "A preset's id is letters, digits, '_' and '-'"
+            raise ValueError(msg)
+        with open(path, "w") as f:
             json.dump(asdict(project), f, indent=2)
         return project
 
     def delete_project(self, project_id: str) -> bool:
         """Delete a project. Returns True if it existed."""
         path = self._path(project_id)
-        if path.exists():
+        if path is not None and path.exists():
             path.unlink()
             return True
         return False
@@ -147,6 +152,8 @@ class ProjectStore:
     def update_last_run(self, project_id: str) -> None:
         """Stamp a preset's last run; the rest of its file stays as the version that saved it wrote it."""
         path = self._path(project_id)
+        if path is None:
+            return
         try:
             data = json.loads(path.read_text())
         except (OSError, json.JSONDecodeError):

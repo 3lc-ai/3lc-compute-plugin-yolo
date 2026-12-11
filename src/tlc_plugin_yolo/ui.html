@@ -389,10 +389,16 @@
   var hostProject = hostField('project_name'), hostRun = hostField('run_name');
 
   /* An empty Project means the train table's project, which the check names: the host would otherwise put the run
-     into the project the page was opened from. */
+     into the project the page was opened from. The check names it for an accepted form whose Project is empty, and
+     the page keeps it for that train table while the check asks again after another edit, since Start can be
+     clicked meanwhile. */
+  var useLatest = document.getElementById('yolo-use-latest');
+  var tableProject = { table: null, project: '' };
   function mirror() {
-    var facts = lastVerdict && lastVerdict.ok ? lastVerdict.facts || {} : {};
-    hostProject.value = projectField.value.trim() || facts.project || '';
+    var table = urlOf(train) + (useLatest.checked ? ' latest' : '');
+    var facts = lastVerdict && lastVerdict.ok ? lastVerdict.facts || {} : null;
+    if (facts && facts.project && !projectField.value.trim()) tableProject = { table: table, project: facts.project };
+    hostProject.value = projectField.value.trim() || (tableProject.table === table ? tableProject.project : '');
     hostRun.value = runField.value.trim();
   }
 

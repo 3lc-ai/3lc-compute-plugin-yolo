@@ -12,7 +12,7 @@ from conftest import CLASSES, PAGE_BODY, PLUGIN_DIR, TRAIN, VAL, Ultralytics
 from tlc_plugin_sdk.harness import PluginHarness
 from tlc_plugin_sdk.request import RequestProblems, validate_request
 
-from tlc_plugin_yolo.project_store import TrainingProject, form_values
+from tlc_plugin_yolo.project_store import ProjectStore, TrainingProject, form_values
 from tlc_plugin_yolo.request import YoloRequest
 
 # A preset YOLO 0.2.7 saved: the form nested, its numbers as text, its one model and the task it detected, a YOLOv5u
@@ -166,6 +166,22 @@ def test_the_list_answers_each_preset_flat_and_a_save_stores_the_request(ultraly
     assert listed[OLD["id"]] == {**{key: OLD[key] for key in ids}, **form_values(OLD)}
     assert listed[FLAT["id"]] == {**{key: FLAT[key] for key in ids}, **FLAT["request"]}
     assert listed[saved["id"]] == {**new, **values}
+
+
+def test_a_preset_id_names_a_file_in_the_store_and_nowhere_else(ultralytics: Ultralytics) -> None:
+    store = ultralytics.home / ".3lc-training" / "projects"
+    outside = ultralytics.home / ".3lc-training" / "escaped.json"
+    outside.parent.mkdir(parents=True, exist_ok=True)
+    outside.write_text(json.dumps({**FLAT, "id": "../escaped"}))
+    with PluginHarness.from_manifest(PLUGIN_DIR) as harness:
+        refused = harness.post("/projects", json_body={**FLAT["request"], "id": "../escaped", "name": "x"})
+    assert refused.status_code == 400
+    presets = ProjectStore()
+    assert presets.get_project("../escaped") is None
+    assert presets.delete_project("../escaped") is False
+    presets.update_last_run("../escaped")
+    assert json.loads(outside.read_text()) == {**FLAT, "id": "../escaped"}, "neither read, written nor deleted"
+    assert not list(store.glob("*.json"))
 
 
 def test_a_run_stamps_a_0_2_7_preset_and_leaves_its_file_as_0_2_7_wrote_it(ultralytics: Ultralytics) -> None:

@@ -149,7 +149,8 @@ class Plan:
             if stopped or failed:
                 message = f"Collection {'failed' if failed else 'stopped'}; the run keeps what it collected."
             else:
-                on = f"{table} and {table_label(str(self.val.url))}" if self.val is not None else table
+                val = self.val if self.val is not None and str(self.val.url) != str(self.train.url) else None
+                on = f"{table} and {table_label(str(val.url))}" if val is not None else table
                 message = f"Collected 3LC metrics with {model} on {on}."
         else:
             details["epochs"] = f"{epochs} of {total}"
