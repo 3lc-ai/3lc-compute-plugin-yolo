@@ -464,3 +464,14 @@ def test_images_larger_than_the_model_input_say_how_copies_are_resized(page: Plu
     page.frame.wait_for_function(
         "() => document.getElementById('yolo-image-copy').textContent.startsWith('Select a fixed table revision')"
     )
+
+    # The note stands while the check is asked again, so the page doesn't move as the form is edited.
+    page.frame.evaluate("""() => { const note = document.getElementById('yolo-image-copy'); window.flips = [];
+      new MutationObserver(() => window.flips.push(note.hidden)).observe(note, {attributeFilter: ['hidden']}); }""")
+    page.set("#yolo-run", "edited")
+    assert _shown(page)["model"] == "", "the check is asked again"
+    page.frame.wait_for_function(_drawn("Checkpoint: yolov8n.pt, for detection."))
+    assert page.frame.evaluate("() => window.flips") == []
+
+    page.set("#yolo-train-table", VAL)
+    assert page.frame.evaluate(NOTE, "yolo-image-copy") == ["", True, ""], "a new train table clears it"

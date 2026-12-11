@@ -534,32 +534,39 @@
   }
 
   // Compute resizes copied images to Image Size, and only of fixed table revisions: once the check accepts the form,
-  // the run's plan says whether the copies would be resized.
+  // the run's plan says whether the copies would be resized. The note stands while the check is asked again or
+  // refuses, so the page holds still as the form is edited; a new train table clears it at once.
   var copyAsked = 0;
 
+  function clearImageCopy() {
+    copyAsked++;
+    note(imageCopy, '');
+  }
+
   function checkImageCopy(verdict) {
-    var asked = ++copyAsked;
-    if (!verdict || !verdict.ok) { note(imageCopy, ''); return; }
-    var values = API.state.values();
+    if (!verdict || !verdict.ok) return;
+    var asked = ++copyAsked, values = API.state.values();
     if (values.use_latest) {
       note(imageCopy, 'Select a fixed table revision to resize copied images. Turn off Use the latest table revision when the job starts.');
       return;
     }
-    note(imageCopy, '');
     API.run.plan(values).then(function(plan) {
       if (asked !== copyAsked) return;
       var info = plan && plan.image_resize;
       var copied = plan && (plan.refs || []).some(function(ref) {
         return ref && ref.reach !== 'in_place' && Array.isArray(ref.options) && ref.options.indexOf('copy') !== -1;
       });
-      if (!info || !info.eligible || !info.mismatched || !copied) return;
+      if (!info || !info.eligible || !info.mismatched || !copied) { note(imageCopy, ''); return; }
       var sizes = (info.sample_sizes || []).slice(0, 2).map(function(size) { return size.width + ' × ' + size.height; });
       note(imageCopy, (sizes.length ? 'Sample images are ' + sizes.join(' and ') + ' px. ' : 'Image sizes differ from the model input. ') +
         'Model input: ' + info.max_edge + ' px. ' + (info.enabled
           ? 'Image copies will use your chosen maximum size.'
           : 'When you start, Resize images in the copy dialog can reduce their size while keeping the aspect ratio. Resizing is off by default.'),
         'warning');
-    }).catch(function() { /* The data-access notes say what can't be reached; a plan that fails only stays unsaid. */ });
+    }).catch(function() {
+      // The data-access notes say what can't be reached; a plan that fails only stays unsaid.
+      if (asked === copyAsked) note(imageCopy, '');
+    });
   }
 
   API.onRunTargetChange(function() {
@@ -570,6 +577,7 @@
 
   page.addEventListener('input', function(event) {
     mirror();
+    if (event.target === train) clearImageCopy();
     if (event.target === train || event.target === val) {
       gateSwap();
       checkAccess(event.target, event.target === train ? trainAccess : valAccess);
