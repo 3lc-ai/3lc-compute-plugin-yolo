@@ -1,8 +1,8 @@
 # 3lc-compute-plugin-yolo
 
 The **Ultralytics YOLO training** plugin for the [3LC compute service](https://github.com/3lc-ai) —
-fine-tune [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) models on your data with
-live metrics, SocketIO progress, and experiment tracking.
+fine-tune [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) models on your data, or collect
+3LC metrics with one, following each run's progress and metrics in the Hub's job list.
 
 ## The request and the MCP tool
 
