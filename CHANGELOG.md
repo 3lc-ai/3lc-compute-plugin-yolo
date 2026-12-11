@@ -91,7 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Opened from a table**, the table replaces the preset's tables (a validation table it does not
   cover is cleared) and stays while the page is open, also when another preset is picked.
 - The run body carries the preset's id as `config_id` only while the form is unchanged from it, and a
-  run that ends records it as the preset's last use.
+  run that ends records it as the preset's last use. The job's title starts with the preset's name.
 
 #### Actions that cannot run yet
 

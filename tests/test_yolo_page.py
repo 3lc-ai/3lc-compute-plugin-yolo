@@ -235,6 +235,16 @@ def test_start_sends_the_form_and_the_model_runs_it(harness: PluginHarness, page
     assert events[-1] == {"event": "done", "status": "completed", "job_id": "job-1"}
 
 
+def test_an_empty_project_starts_the_run_in_the_train_tables_project(page: PluginPage) -> None:
+    page.set("#yolo-train-table", TRAIN)
+    page.frame.wait_for_function(_drawn("Checkpoint: yolov8n.pt, for detection."))
+    page.frame.click("[data-start]")
+    page.frame.wait_for_function(READY)
+
+    (started,) = page.started()
+    assert (started["project"], started["project_name"]) == ("", "Pets")
+
+
 def test_a_pretrained_checkpoint_is_the_forms_own_field_in_the_picker(page: PluginPage) -> None:
     picker = page.frame.evaluate("""() => {
       const field = document.getElementById('yolo-pretrained');

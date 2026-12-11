@@ -388,8 +388,11 @@
   }
   var hostProject = hostField('project_name'), hostRun = hostField('run_name');
 
+  /* An empty Project means the train table's project, which the check names: the host would otherwise put the run
+     into the project the page was opened from. */
   function mirror() {
-    hostProject.value = projectField.value.trim();
+    var facts = lastVerdict && lastVerdict.ok ? lastVerdict.facts || {} : {};
+    hostProject.value = projectField.value.trim() || facts.project || '';
     hostRun.value = runField.value.trim();
   }
 
@@ -477,6 +480,7 @@
 
   function drawCheck(verdict) {
     lastVerdict = verdict;
+    mirror();
     var facts = verdict && verdict.ok ? verdict.facts || {} : null;
     if (facts || !urlOf(train)) {
       var labels = facts ? facts['task from labels'] : 'none';

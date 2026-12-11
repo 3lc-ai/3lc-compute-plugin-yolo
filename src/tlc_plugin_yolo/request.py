@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
+import re
 from collections.abc import Mapping
 from typing import Any, ClassVar, Literal, get_args
 
@@ -289,6 +291,14 @@ class YoloRequest(RunRequest):
             raise ValueError(msg)
         return value
 
+    @field_validator("config_id")
+    @classmethod
+    def _a_presets_id(cls, value: str) -> str:
+        if not re.fullmatch(r"[\w-]*", value):
+            msg = "This is not the id of a saved preset: leave it empty"
+            raise ValueError(msg)
+        return value
+
     @field_validator("ground_truth_instance_embeddings")
     @classmethod
     def _only_with_instance_embeddings(cls, value: bool, info: ValidationInfo) -> bool:
@@ -300,9 +310,22 @@ class YoloRequest(RunRequest):
             return stem_of(self.pretrained_model_url)
         return checkpoint_name(self.model_family, self.model_size, "detection").removesuffix(".pt")
 
+    def preset_name(self) -> str:
+        """The name of the saved preset ``config_id`` names; empty when there is none, or it can't be read here."""
+        if not self.config_id:
+            return ""
+        from tlc_plugin_yolo.project_store import ProjectStore
+
+        with contextlib.suppress(Exception):
+            preset = ProjectStore().get_project(self.config_id)
+            return preset.name if preset else ""
+        return ""
+
     def title(self) -> str:
-        """The run's name or the train table's, the checkpoint, the task when set, and the mode."""
+        """The preset's name when there is one, the run's name or the train table's, the checkpoint, the task when
+        set, and the mode."""
         parts = [
+            self.preset_name(),
             self.run or table_label(self.train_table_url),
             self.model_label(),
             self.task,

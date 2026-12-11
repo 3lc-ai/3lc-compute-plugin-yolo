@@ -137,6 +137,21 @@ def test_the_title_names_the_run_or_table_the_checkpoint_the_task_and_the_mode()
     assert _request(pretrained_model_url="s3://bucket/models/pets-best.pt").title() == "pets/train · pets-best · Train"
 
 
+def test_the_title_starts_with_the_name_of_the_preset_the_form_came_from(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    from tlc_plugin_yolo.project_store import ProjectStore, TrainingProject
+
+    saved = ProjectStore().save_project(TrainingProject(id="", name="Pets baseline", request={}))
+    assert _request(config_id=saved.id).title() == "Pets baseline · pets/train · yolov8n · Train"
+    assert _request(config_id="gone").title() == "pets/train · yolov8n · Train"
+
+
+def test_a_preset_is_named_by_its_id_alone() -> None:
+    assert "config_id: This is not the id of a saved preset: leave it empty" in _refusal(config_id="../presets/x")
+
+
 def test_each_family_names_its_checkpoints_its_own_way() -> None:
     assert checkpoint_name("yolov8", "small", "segmentation") == "yolov8s-seg.pt"
     assert checkpoint_name("yolo11", "extra-large", "detection") == "yolo11x.pt"
