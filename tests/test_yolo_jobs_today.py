@@ -372,6 +372,19 @@ def test_a_pretrained_checkpoint_replaces_the_named_one(
     assert Path(recorded["model_path"]).parent.parent.parent == ultralytics.jobs
 
 
+@pytest.mark.parametrize("mode", ["train", "collect"])
+def test_a_pretrained_path_in_the_home_folder_reaches_yolo_expanded(
+    harness: PluginHarness, ultralytics: Ultralytics, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    monkeypatch.setenv("HOME", str(ultralytics.home))
+    checkpoint = ultralytics.home / "models" / "best.pt"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.write_bytes(b"best")
+    form = _form(mode=mode, params={"pretrained_model_url": "~/models/best.pt"})
+    assert harness.run_job(_body(harness, form))[-1]["event"] == "done"
+    assert ultralytics.yolo[0]["model"] == str(checkpoint)
+
+
 def test_use_latest_runs_on_the_newest_revisions_and_records_them(
     harness: PluginHarness, ultralytics: Ultralytics
 ) -> None:

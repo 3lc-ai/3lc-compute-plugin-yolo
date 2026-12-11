@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed Collect passing a Pretrained Model URL that starts with `~` to Ultralytics as typed. It
+  reads the checkpoint from the home folder, as Train does.
 - Fixed Ultralytics training and collection outputs being lost when the plugin is removed or
   reinstalled. Default outputs use durable, unique worker-local folders recorded in the 3LC Run;
   named pretrained checkpoints use a separate reusable cache.

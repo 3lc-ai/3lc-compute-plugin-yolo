@@ -402,8 +402,8 @@ class YOLOModel(BaseTrainingModel):
             on_status("No validation table — collecting on train set only.")
             skip_val = True
 
-        # Use pretrained model URL if provided
-        pretrained_url = params.get("pretrained_model_url", "").strip()
+        # Use pretrained model URL if provided; normalize_url expands a user-typed ``~``, as in train().
+        pretrained_url = normalize_url(params.get("pretrained_model_url", "").strip())
         if pretrained_url:
             on_status(f"Loading model from: {pretrained_url}")
             try:
