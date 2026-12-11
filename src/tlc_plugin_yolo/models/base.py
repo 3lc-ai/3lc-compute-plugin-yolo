@@ -58,10 +58,6 @@ class BaseTrainingModel(abc.ABC):
         Same signature and return type as ``train()``.
         """
 
-    def validate_params(self, params: dict[str, Any]) -> list[str]:
-        """Validate parameters. Returns list of error messages (empty = valid)."""
-        return []
-
 
 def unsupported_param_ids(fields: list[dict[str, Any]], task: str) -> list[str]:
     """Return the ids of ``fields`` that do not apply to ``task``.

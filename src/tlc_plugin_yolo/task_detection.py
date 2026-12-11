@@ -6,21 +6,20 @@ from __future__ import annotations
 
 from typing import Any
 
-from tlc_plugin_yolo.models import MODEL_REGISTRY
-
 
 def detect_task(table_url: str) -> dict[str, Any]:
     """Read a table's schema and detect the task type.
 
     Delegates schema inspection to the shared modality module, then maps
-    the result to YOLO-specific task names and compatible models.
+    the result to YOLO-specific task names.
 
     Args:
         table_url: URL of the 3LC table to inspect.
 
     Returns:
-        Dict with task, models, details, and project_name; also ``error`` when the table cannot be
-        read, so the UI can keep Start disabled and say why.
+        Dict with task, details, and the table's project (``project_name``, ``project_url``,
+        ``project_root_url``); also ``error`` when the table cannot be read, so the UI can keep Start
+        disabled and say why.
 
     """
     try:
@@ -36,7 +35,6 @@ def detect_task(table_url: str) -> dict[str, Any]:
         error = f"Could not load table: {e}"
         return {
             "task": "unknown",
-            "models": _models_for_task("unknown"),
             "details": (
                 f"{error}. Task detection must read the table definition at this URL. "
                 "Redirecting image files with an alias does not relocate the table metadata "
@@ -49,7 +47,6 @@ def detect_task(table_url: str) -> dict[str, Any]:
 
     return {
         "task": task,
-        "models": _models_for_task(task),
         "details": f"Detected task: {task}",
         **project,
     }
@@ -68,16 +65,3 @@ _MODALITY_TO_YOLO: dict[str, str] = {
 def _modality_to_yolo_task(modality: str) -> str:
     """Convert a shared modality name to a YOLO task name."""
     return _MODALITY_TO_YOLO.get(modality, "unknown")
-
-
-def _models_for_task(task: str) -> list[dict[str, Any]]:
-    """Return models compatible with the given task."""
-    results = []
-    for model in MODEL_REGISTRY.values():
-        if task == "unknown" or task in model.supported_tasks:
-            results.append({
-                "name": model.name,
-                "display_name": model.display_name,
-                "supported_tasks": model.supported_tasks,
-            })
-    return results

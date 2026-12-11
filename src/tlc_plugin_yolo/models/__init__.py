@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from tlc_plugin_yolo.models.base import BaseTrainingModel
 
@@ -99,16 +98,3 @@ def registry_failure_message(model_name: str) -> str:
     if not MODEL_REGISTRY:
         return "No training models are available on this worker (model discovery registered none)."
     return f"Model '{model_name}' not found in registry (available: {', '.join(sorted(MODEL_REGISTRY))})"
-
-
-def get_models_for_task(task: str) -> list[dict[str, Any]]:
-    """Return models compatible with a task type."""
-    results = []
-    for model in MODEL_REGISTRY.values():
-        if task == "unknown" or task in model.supported_tasks:
-            results.append({
-                "name": model.name,
-                "display_name": model.display_name,
-                "supported_tasks": model.supported_tasks,
-            })
-    return results
