@@ -92,7 +92,6 @@ class Plan:
         that ends records on the run the request it ran (``3LC/form``), with the tables' resolved revisions.
         """
         report = _Report(ctx)
-        ctx.emit("job_status", {"job_id": ctx.job_id, "status": "running", "message": f"{self.doing} started"})
         work = self.trainer.collect if self.request.mode == "collect" else self.trainer.train
         try:
             outcome = work(self, ctx.project_root_url, report.callbacks)
@@ -111,7 +110,6 @@ class Plan:
                 except Exception:
                     logger.warning("Could not mark the stopped run cancelled", exc_info=True)
                 ctx.output("summary", self.summary(report, stopped=True))
-            ctx.emit("job_status", {"job_id": ctx.job_id, "status": "cancelled", "message": "Job stopped by user"})
             return
         ctx.progress(percent=100.0, label="Done")
         if report.run is not None:
@@ -293,8 +291,7 @@ def _project(request: YoloRequest, host_project: str, train: Any) -> str:
 class _Report:
     """What the trainer tells the job, reported through ``ctx`` as it comes: the run, progress, metrics and lines.
 
-    The page draws its own panel from the ``epoch_progress`` and ``job_status`` events, which carry the job's id
-    because the host relays only an event's payload; the job list draws progress, timing and metric cards.
+    The job list draws them: progress with its timing, a metric card per validation metric, and the latest line.
     """
 
     def __init__(self, ctx: JobContext) -> None:
@@ -306,7 +303,7 @@ class _Report:
         self._epoch_times: list[float] = []
         self.callbacks = {
             "on_run": self.found,
-            "on_status": self.status,
+            "on_status": ctx.log,
             "on_epoch": self.epoch,
             "is_cancelled": lambda: ctx.cancelled,
         }
@@ -319,10 +316,6 @@ class _Report:
         url = str(run.url)
         self.ctx.result(url)
         self.ctx.output("run", YoloRun(url=url, name=name_of(url)))
-
-    def status(self, message: str) -> None:
-        self.ctx.log(message)
-        self.ctx.emit("job_status", {"job_id": self.ctx.job_id, "status": "running", "message": message})
 
     def epoch(self, epoch: int, total: int, metrics: dict[str, Any]) -> None:
         """A batch (its metrics carry a ``phase``) or an epoch's end, with the epoch's metrics."""
@@ -337,10 +330,6 @@ class _Report:
                 if isinstance(value, float) and math.isfinite(value):
                     self.ctx.metric(name.removeprefix("metrics/"), round(value, METRIC_DECIMALS))
         timing = self._timing(epoch, total)
-        self.ctx.emit(
-            "epoch_progress",
-            {"job_id": self.ctx.job_id, "epoch": epoch, "total_epochs": total, "metrics": merged, "timing": timing},
-        )
         batch, batches = merged.get("batch", 0), merged.get("total_batches", 0)
         if merged.get("phase") == "collect":
             percent = max(0.0, min(100.0, batch / batches * 100)) if batches else 0.0

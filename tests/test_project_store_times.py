@@ -15,16 +15,16 @@ from tlc_plugin_yolo.project_store import ProjectStore, TrainingProject
 
 def test_a_resave_without_the_times_keeps_the_stored_ones(tmp_path: Path) -> None:
     store = ProjectStore(str(tmp_path))
-    first = store.save_project(TrainingProject(name="Baseline", model_name="m1"))
+    first = store.save_project(TrainingProject(name="Baseline", request={"model_family": "yolov8"}))
     store.update_last_run(first.id)
     stored = store.get_project(first.id)
     assert stored is not None and stored.last_run
 
-    store.save_project(TrainingProject(id=first.id, name="Baseline", model_name="m2"))
+    store.save_project(TrainingProject(id=first.id, name="Baseline", request={"model_family": "yolo11"}))
 
     again = store.get_project(first.id)
     assert again is not None
-    assert again.model_name == "m2"
+    assert again.request == {"model_family": "yolo11"}
     assert again.created == first.created
     assert again.last_run == stored.last_run
 

@@ -27,6 +27,49 @@ TRAIN = "s3://bucket/root/Pets/datasets/pets/tables/train"
 VAL = "s3://bucket/root/Pets/datasets/pets/tables/val"
 CLASSES = "s3://bucket/root/Pets/datasets/breeds/tables/train"
 RUN = "s3://bucket/root/Pets/runs/run-1"
+# What the page starts for a training on TRAIN and VAL with every other field as it starts: number fields as numbers
+# (an empty one left out), selects and text as text, checkboxes as booleans, and the host's copies of 3LC Project and
+# Run Name.
+PAGE_BODY: dict[str, Any] = {
+    "train_table_url": TRAIN,
+    "val_table_url": VAL,
+    "use_latest": False,
+    "task": "",
+    "mode": "train",
+    "model_family": "yolov8",
+    "model_size": "nano",
+    "pretrained_model_url": "",
+    "copy_model_to_run": True,
+    "epochs": 50,
+    "batch": 16,
+    "imgsz": 640,
+    "workers": 8,
+    "lr0": 0.01,
+    "lrf": 0.01,
+    "optimizer": "auto",
+    "patience": 50,
+    "device": "",
+    "extra_args": "",
+    "project": "",
+    "run": "",
+    "image_embeddings_dim": "2",
+    "image_embeddings_reducer": "umap",
+    "conf_thres": 0.1,
+    "max_det": 300,
+    "collection_epoch_interval": 1,
+    "instance_embeddings_dim": 2,
+    "instance_embeddings_reducer": "umap",
+    "collect_loss": False,
+    "sampling_weights": False,
+    "exclude_zero_weight_training": False,
+    "exclude_zero_weight_collection": False,
+    "collection_disable": False,
+    "collection_val_only": False,
+    "ground_truth_instance_embeddings": True,
+    "config_id": "",
+    "project_name": "",
+    "run_name": "",
+}
 
 
 @dataclass

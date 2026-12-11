@@ -1,19 +1,14 @@
 # Copyright 2026 3LC Inc.
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Custom routes for the YOLO plugin, as relative Litestar route handlers.
+"""YOLO's saved presets, as relative Litestar route handlers.
 
-Returned by ``YoloPlugin.get_route_handlers()`` and served by the plugin's own app
-(in-process for host mode, reverse-proxied for venv) under ``/api/plugins/yolo/`` —
-no static node on the main app, so nothing shadows the generic ``/run`` route. Job
-submission / cancellation / queue state stay host-managed via
-``/api/plugins/<id>/run`` + ``/api/plugins/jobs`` and the unified ``run_job``
-contract. Handlers are ``def`` (Litestar runs them in a threadpool) because they
-touch the ProjectStore and the ``tlc`` SDK, which block.
+Returned by ``YoloPlugin.get_route_handlers()`` and served by the plugin's own app under ``/api/plugins/yolo/``: the
+preset bar's list, save and delete. Jobs, their check and their list are the host's. Handlers are ``def`` (Litestar
+runs them in a threadpool) because the store blocks.
 """
 
 from __future__ import annotations
 
-from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from litestar import Response, get, post
@@ -22,9 +17,8 @@ from litestar.params import FromPath
 from tlc_plugin_sdk.request import RequestProblems, validate_request
 
 from tlc_plugin_yolo.models import MODEL_REGISTRY
-from tlc_plugin_yolo.project_store import TrainingProject, form_values
+from tlc_plugin_yolo.project_store import ProjectStore, TrainingProject, form_values
 from tlc_plugin_yolo.request import YoloRequest
-from tlc_plugin_yolo.runtime import get_store
 from tlc_plugin_yolo.task_detection import detect_task
 
 if TYPE_CHECKING:
@@ -32,7 +26,7 @@ if TYPE_CHECKING:
 
 
 def get_route_handlers() -> list[BaseRouteHandler]:
-    """Build YOLO's custom route handlers (fresh per call, for per-app registration)."""
+    """Build YOLO's preset routes (fresh per call, for per-app registration)."""
 
     @post("/configuration", status_code=200, sync_to_thread=True)
     def configure(data: dict[str, Any]) -> dict[str, Any]:
@@ -79,26 +73,19 @@ def get_route_handlers() -> list[BaseRouteHandler]:
 
     @get("/projects", sync_to_thread=True)
     def list_projects() -> list[dict[str, Any]]:
-        store = get_store()
-        # A GET listing tolerates an uninitialised store (empty list).
-        return [asdict(p) for p in store.list_projects()] if store else []
+        """The saved presets, newest first, each with the form's values as the request's fields."""
+        return [project.listed() for project in ProjectStore().list_projects()]
 
     @post("/projects", status_code=200, sync_to_thread=True)
-    def save_project(data: dict[str, Any]) -> Response[dict[str, Any]]:
-        store = get_store()
-        if not store:
-            return Response({"error": "YOLO not initialized"})
-        project = store.save_project(TrainingProject.from_dict({"name": "Untitled", **data}))
-        return Response({"id": project.id, "created": project.created})
+    def save_project(data: dict[str, Any]) -> dict[str, Any]:
+        project = ProjectStore().save_project(TrainingProject.from_dict({"name": "Untitled", **data}))
+        return {"id": project.id, "created": project.created}
 
     @post("/projects/{project_id:str}/delete", status_code=200, sync_to_thread=True)
-    def delete_project(project_id: FromPath[str]) -> Response[dict[str, Any]]:
-        store = get_store()
-        if not store:
-            return Response({"error": "YOLO not initialized"})
-        if store.delete_project(project_id):
-            return Response({"deleted": True})
-        return Response({"error": "Not found"})
+    def delete_project(project_id: FromPath[str]) -> dict[str, Any]:
+        if ProjectStore().delete_project(project_id):
+            return {"deleted": True}
+        return {"error": "Not found"}
 
     return [
         configure,

@@ -12,7 +12,7 @@ from tlc_plugin_sdk import ComputePlugin
 
 from tlc_plugin_yolo import routes as _routes
 from tlc_plugin_yolo.plan import plan_training
-from tlc_plugin_yolo.request import PCA_MAX_DIM, YoloRequest
+from tlc_plugin_yolo.request import YoloRequest
 
 if TYPE_CHECKING:
     from tlc_plugin_sdk.job_context import JobContext
@@ -48,23 +48,13 @@ class YoloPlugin(ComputePlugin):
         initialise()
 
     def get_ui_fragment(self) -> str:
-        """The page, with the shared data-source and preset scripts, and the bounds its own controls take."""
+        """The page, with the shared scripts of its checkpoint picker and its preset bar."""
         if self._ui_cache is None:
             from tlc_plugin_sdk.shared.data_source_ui import data_source_ui_script
             from tlc_plugin_sdk.shared.preset_ui import preset_ui_script
             from tlc_plugin_sdk.shared.ui_inject import inject_scripts
 
             raw = (Path(__file__).resolve().parent / "ui.html").read_text(encoding="utf-8")
-            fields = YoloRequest.model_json_schema()["properties"]
-            workers = fields["workers"]
-            for marker, value in {
-                "__WORKER_DEFAULT__": workers["default"],
-                "__WORKER_MIN__": workers["minimum"],
-                "__WORKER_MAX__": workers["maximum"],
-                "__PCA_MAX_DIM__": PCA_MAX_DIM,
-                "__COPY_CHECKED__": "checked" if fields["copy_model_to_run"]["default"] else "",
-            }.items():
-                raw = raw.replace(marker, str(value))
             self._ui_cache = inject_scripts(raw, data_source_ui_script(), preset_ui_script())
         return self._ui_cache
 

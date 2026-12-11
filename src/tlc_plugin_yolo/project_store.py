@@ -1,6 +1,6 @@
 # Copyright 2026 3LC Inc.
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Persist training projects as JSON files, and read a saved or posted form as the request's fields."""
+"""Saved presets as JSON files, and a preset any YOLO version saved read as the request's fields."""
 
 from __future__ import annotations
 
@@ -14,20 +14,24 @@ from typing import Any
 
 from tlc_plugin_yolo.request import CHECKPOINTS, YoloRequest
 
-#: What a form names that the request doesn't: the page's one model, the detected task, the preset's name and times.
-NOT_FIELDS = frozenset({"model_name", "task_type", "name", "created", "last_run"})
-#: The form's names of the request's fields.
-RENAMED = {"run_name": "run", "project_name": "project", "id": "config_id"}
+#: What a saved preset names that the request doesn't: the preset itself, its times, and 0.2.7's one model and the
+#: task it detected.
+NOT_FIELDS = frozenset({"id", "name", "created", "last_run", "model_name", "task_type"})
+#: 0.2.7's names of the request's fields.
+RENAMED = {"run_name": "run", "project_name": "project"}
 
 
-def form_values(form: Mapping[str, Any]) -> dict[str, Any]:
-    """A form of today's page or of YOLO 0.2.7's, saved or posted, as the request's fields; never validated.
+def form_values(stored: Mapping[str, Any]) -> dict[str, Any]:
+    """A saved preset as the request's fields, the form's values; never validated.
 
-    The parameters come out of ``params``; the checkpoint becomes its family and size, and its task when the form's
-    was unknown, and no checkpoint (``""``) the defaults; an empty value of a field that isn't text is left out, for
-    the field's default. Keys of the host's (``_alias_overrides``) are dropped; anything else passes through for the
-    model to refuse.
+    A preset saved from this page holds them under ``request``, as the page posts them. One YOLO 0.2.7 saved holds a
+    nested form: the parameters come out of ``params``, the checkpoint becomes its family and size, and its task when
+    the form's was unknown, and no checkpoint (``""``) the defaults; an empty number is left out, for the field's
+    default. Keys of the host's (``_alias_overrides``) are dropped; anything else passes through, a value out of
+    bounds included, for the check to refuse once it is in the form.
     """
+    request = stored.get("request")
+    form = request if isinstance(request, Mapping) else stored
     params = form.get("params")
     values: dict[str, Any] = {}
     for key, value in {**form, **(params if isinstance(params, Mapping) else {})}.items():
@@ -35,7 +39,7 @@ def form_values(form: Mapping[str, Any]) -> dict[str, Any]:
             continue
         name = RENAMED.get(key, key)
         model_field = YoloRequest.model_fields.get(name)
-        if value == "" and model_field is not None and not isinstance(model_field.default, str):
+        if value == "" and model_field is not None and isinstance(model_field.default, int | float | None):
             continue
         values[name] = value
     model = values.get("model")
@@ -50,30 +54,32 @@ def form_values(form: Mapping[str, Any]) -> dict[str, Any]:
 
 @dataclass
 class TrainingProject:
-    """A saved training configuration."""
+    """A saved preset: its name, and the form's values as the request's fields."""
 
     id: str = ""
     name: str = ""
-    run_name: str = ""  # 3LC Run name (empty = random)
-    project_name: str = ""  # 3LC project for Run association
-    model_name: str = ""  # "yolov8", etc.
-    task_type: str = ""  # "classification", "detection", ...
-    train_table_url: str = ""
-    val_table_url: str = ""
-    use_latest: bool = False  # Resolve .latest() at train time
-    mode: str = "train"  # "train" or "collect"
-    params: dict[str, Any] = field(default_factory=dict)
+    request: dict[str, Any] = field(default_factory=dict)
     created: str = ""
     last_run: str | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> TrainingProject:
-        """A project from its JSON: keys it doesn't have are ignored, and missing ones take their defaults."""
-        return cls(**{key: value for key, value in data.items() if key in cls.__dataclass_fields__})
+        """A preset from what any YOLO version saved, or from what the preset bar posts (the form's values, flat)."""
+        return cls(
+            id=str(data.get("id") or ""),
+            name=str(data.get("name") or ""),
+            request=form_values(data),
+            created=str(data.get("created") or ""),
+            last_run=data.get("last_run"),
+        )
+
+    def listed(self) -> dict[str, Any]:
+        """The preset as the preset bar lists it: its id, name and times, and the form's values."""
+        return {"id": self.id, "name": self.name, "created": self.created, "last_run": self.last_run, **self.request}
 
 
 class ProjectStore:
-    """Persist training projects as JSON files on disk."""
+    """Saved presets as JSON files, one per preset, under ``~/.3lc-training/projects``."""
 
     def __init__(self, store_dir: str | None = None) -> None:
         if store_dir:
@@ -93,7 +99,7 @@ class ProjectStore:
                 with open(f) as fh:
                     data = json.load(fh)
                 projects.append(TrainingProject.from_dict(data))
-            except (json.JSONDecodeError, OSError, TypeError):
+            except (json.JSONDecodeError, OSError, AttributeError):
                 pass
         projects.sort(key=lambda p: p.created or "", reverse=True)
         return projects
@@ -107,7 +113,7 @@ class ProjectStore:
             with open(path) as f:
                 data = json.load(f)
             return TrainingProject.from_dict(data)
-        except (json.JSONDecodeError, OSError, TypeError):
+        except (json.JSONDecodeError, OSError, AttributeError):
             return None
 
     def save_project(self, project: TrainingProject) -> TrainingProject:
@@ -139,8 +145,11 @@ class ProjectStore:
         return False
 
     def update_last_run(self, project_id: str) -> None:
-        """Update last_run timestamp on a project."""
-        project = self.get_project(project_id)
-        if project:
-            project.last_run = datetime.now(UTC).isoformat()
-            self.save_project(project)
+        """Stamp a preset's last run; the rest of its file stays as the version that saved it wrote it."""
+        path = self._path(project_id)
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            return
+        data["last_run"] = datetime.now(UTC).isoformat()
+        path.write_text(json.dumps(data, indent=2))
