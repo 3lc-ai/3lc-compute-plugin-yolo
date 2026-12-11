@@ -20,7 +20,15 @@ from tlc_plugin_sdk.shared.tables import open_table, table_label
 from tlc_plugin_sdk.shared.url_utils import name_of, stem_of
 
 from tlc_plugin_yolo.models import load_trainer
-from tlc_plugin_yolo.request import FIELD_MODES, TASKS, ULTRALYTICS_TASKS, YoloRequest, YoloRun, checkpoint_name
+from tlc_plugin_yolo.request import (
+    FIELD_MODES,
+    INSTANCE_TASKS,
+    TASKS,
+    ULTRALYTICS_TASKS,
+    YoloRequest,
+    YoloRun,
+    checkpoint_name,
+)
 
 if TYPE_CHECKING:
     from tlc_plugin_sdk.job_context import JobContext
@@ -29,7 +37,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: A task without instances (classification) collects no instance embeddings.
+#: A task without instances (not in ``INSTANCE_TASKS``: classification) collects no instance embeddings.
 NO_INSTANCES = {"instance_embeddings_dim": 0, "ground_truth_instance_embeddings": False}
 #: What a person calls the label column an instance task trains on, and the types tlc's ``AnnotationHelper`` gives it.
 LABEL_COLUMNS: Mapping[str, tuple[str, frozenset[str]]] = {
@@ -192,7 +200,7 @@ def plan_training(request: YoloRequest, host_project: str = "") -> Plan:
         _labels_readable(train, task, "train_table_url")
         if val is not None:
             _labels_readable(val, task, "val_table_url")
-    if task == "classification":
+    if task and task not in INSTANCE_TASKS:
         request = request.model_copy(update=NO_INSTANCES)
     named = checkpoint_name(request.model_family, request.model_size, task) if task else ""
     if not named and not request.pretrained_model_url:

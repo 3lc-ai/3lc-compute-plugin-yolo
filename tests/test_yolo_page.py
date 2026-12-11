@@ -249,6 +249,36 @@ def test_a_pretrained_checkpoint_is_the_forms_own_field_in_the_picker(page: Plug
     assert page.started()[0]["pretrained_model_url"] == "/models/pets/best.pt"
 
 
+def test_a_checkpoint_on_labels_that_show_no_task_trains_its_own_and_shows_every_tasks_fields(
+    ultralytics: Ultralytics, page: PluginPage
+) -> None:
+    page.set("#yolo-train-table", CLASSES)
+    page.frame.wait_for_function(_drawn("Checkpoint: yolov8n-cls.pt, for classification."))
+    assert sorted(_shown(page)["hidden"]) == sorted(INSTANCE_FIELDS)
+
+    ultralytics.tables[CLASSES] = ""
+    page.set("#yolo-pretrained", "/models/pets/best.pt")
+    page.frame.wait_for_function(_drawn("Checkpoint: best.pt, with its own task."))
+    shown = _shown(page)
+    assert (shown["task"], shown["hidden"]) == ("From the labels", [])
+
+
+def test_embedding_the_labelled_instances_waits_for_instance_embeddings(page: PluginPage) -> None:
+    page.set("#yolo-train-table", TRAIN)
+    page.frame.wait_for_function(_drawn("Checkpoint: yolov8n.pt, for detection."))
+    page.set("#yolo-instance-dim", "0")
+    assert "ground_truth_instance_embeddings" in _shown(page)["disabled"]
+    page.frame.wait_for_function(READY)
+    page.frame.click("[data-start]")
+    page.frame.wait_for_function(READY)
+    assert validate_request(YoloRequest, page.started()[0]).ground_truth_instance_embeddings is False, (
+        "the model turns it off as the page shows"
+    )
+
+    page.set("#yolo-instance-dim", "3")
+    assert "ground_truth_instance_embeddings" not in _shown(page)["disabled"]
+
+
 def test_swap_trades_the_two_tables(page: PluginPage) -> None:
     page.set("#yolo-train-table", TRAIN)
     page.frame.click("#yolo-swap")
