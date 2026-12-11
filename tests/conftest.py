@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 from tlc_plugin_sdk.shared import modality
 
-from tlc_plugin_yolo import models, runtime
+from tlc_plugin_yolo import models
 
 PLUGIN_DIR = Path(__file__).resolve().parents[1] / "src" / "tlc_plugin_yolo"
 TRAIN = "s3://bucket/root/Pets/datasets/pets/tables/train"
@@ -159,17 +159,6 @@ class Ultralytics:
             annotations=self.annotations.get(url, {}),
             classes=url not in self.nameless,
         )
-
-    def detect_task(self, url: str) -> dict[str, Any]:
-        """``/detect-task``'s answer for a table that opens, as the plugin's detection gives it."""
-        task = self.tables[url]
-        return {
-            "task": task,
-            "details": f"Detected task: {task}",
-            "project_name": "Pets",
-            "project_url": "s3://bucket/root/Pets",
-            "project_root_url": "s3://bucket/root",
-        }
 
     @property
     def jobs(self) -> Path:
@@ -319,12 +308,8 @@ def _downloads() -> ModuleType:
 
 
 @pytest.fixture
-def ultralytics(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
-    """The fakes in place, the plugin's model loaded on them, and the plugin's home in ``tmp_path``.
-
-    A harness entered after this fixture initialises the plugin on the fakes: ``initialise_runtime`` finds
-    the model loaded and makes its store under the fake home.
-    """
+def ultralytics(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Ultralytics:
+    """The fakes in place, the plugin's trainer loaded on them, and the plugin's home (its presets) in ``tmp_path``."""
     world = Ultralytics(tmp_path / "home")
     monkeypatch.setattr(Path, "home", lambda: world.home)
     integration, settings = _integration(world)
@@ -335,16 +320,11 @@ def ultralytics(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     monkeypatch.setitem(sys.modules, "ultralytics.utils.downloads", _downloads())
     # The labels' task, as the SDK reads it from a table's schema.
     monkeypatch.setattr(modality, "detect_modality_from_table", lambda table: SimpleNamespace(modality=table.task))
-    # The model module imports the integration as it loads, so it is loaded again on the fakes, and
-    # unloaded afterwards with the registry, the discovery error and the store as they were.
-    registered = dict(models.MODEL_REGISTRY)
+    # The trainer's module imports the integration as it loads, so it is loaded again on the fakes, and unloaded
+    # afterwards.
     monkeypatch.setitem(sys.modules, "tlc_plugin_yolo.models.yolo", None)
     monkeypatch.delitem(sys.modules, "tlc_plugin_yolo.models.yolo")
     monkeypatch.setattr(models, "yolo", None, raising=False)
     monkeypatch.delattr(models, "yolo")
-    monkeypatch.setattr(models, "DISCOVERY_ERROR", "")
-    monkeypatch.setattr(runtime, "_store", None)
     importlib.import_module("tlc_plugin_yolo.models.yolo")
-    yield world
-    models.MODEL_REGISTRY.clear()
-    models.MODEL_REGISTRY.update(registered)
+    return world

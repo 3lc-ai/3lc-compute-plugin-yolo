@@ -8,7 +8,7 @@ import contextlib
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import tlc
 from tlc_plugin_sdk.shared.url_utils import name_of, normalize_url
@@ -16,9 +16,7 @@ from tlc_ultralytics import YOLO
 from tlc_ultralytics.settings import Settings
 
 from tlc_plugin_yolo.artifacts import cached_model, new_output_dir, record_output_dir
-from tlc_plugin_yolo.fields import MODEL_NAME, model_fields
-from tlc_plugin_yolo.models import register_model
-from tlc_plugin_yolo.request import TASKS, ULTRALYTICS_TASKS
+from tlc_plugin_yolo.request import ULTRALYTICS_TASKS
 
 if TYPE_CHECKING:
     from tlc_plugin_yolo.plan import Plan
@@ -107,14 +105,6 @@ def _keep_weights(plan: Plan, model: Any, run: Any, on_status: Any) -> None:
 
 class YOLOModel:
     """The YOLO trainer: ``train`` and ``collect`` run a plan through 3LC's Ultralytics integration."""
-
-    name = MODEL_NAME
-    display_name = "YOLO"
-    supported_tasks: ClassVar[list[str]] = list(TASKS)
-
-    def get_params(self) -> list[dict[str, Any]]:
-        """The fields today's page draws."""
-        return model_fields()
 
     def train(self, plan: Plan, root_url: str, callbacks: dict[str, Any]) -> Outcome:
         """Fine-tune the plan's checkpoint on its tables, collecting 3LC metrics into a new run.
@@ -370,6 +360,3 @@ class YOLOModel:
             if run is not None:
                 record_output_dir(run, output_dir, on_status)
         return Outcome(run)
-
-
-register_model(YOLOModel())

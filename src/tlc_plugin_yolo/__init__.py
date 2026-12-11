@@ -26,12 +26,10 @@ def _stamp_last_run(config_id: str) -> None:
     """
     if not config_id:
         return
-    from tlc_plugin_yolo.runtime import get_store
+    from tlc_plugin_yolo.project_store import ProjectStore
 
-    store = get_store()
-    if store is not None:
-        with contextlib.suppress(Exception):
-            store.update_last_run(config_id)
+    with contextlib.suppress(Exception):
+        ProjectStore().update_last_run(config_id)
 
 
 class YoloPlugin(ComputePlugin):
@@ -42,10 +40,13 @@ class YoloPlugin(ComputePlugin):
     _ui_cache: str | None = None
 
     def initialise_runtime(self) -> None:
-        """Load the trainer and open the saved presets."""
-        from tlc_plugin_yolo.runtime import initialise
+        """Load the trainer's library as the worker starts, so that the first check doesn't wait for it."""
+        from tlc_plugin_sdk.request import RequestProblems
 
-        initialise()
+        from tlc_plugin_yolo.models import load_trainer
+
+        with contextlib.suppress(RequestProblems):
+            load_trainer()
 
     def get_ui_fragment(self) -> str:
         """The page, with the shared scripts of its checkpoint picker and its preset bar."""
@@ -75,7 +76,7 @@ class YoloPlugin(ComputePlugin):
             _stamp_last_run(request.config_id)
 
     def get_route_handlers(self) -> list[Any]:
-        """Serve YOLO's routes for today's page, and the SDK's ``/browse`` for its pretrained-checkpoint picker."""
+        """Serve the preset bar's routes, and the SDK's ``/browse`` for the checkpoint picker."""
         from tlc_plugin_sdk.shared.data_source_routes import data_source_route_handlers
 
         return [*_routes.get_route_handlers(), *data_source_route_handlers()]

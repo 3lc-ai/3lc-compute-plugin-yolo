@@ -438,17 +438,18 @@ def test_a_body_without_a_train_table_or_with_one_that_is_gone_is_refused(
     assert ultralytics.yolo == []
 
 
-def test_a_worker_whose_model_did_not_load_says_why(ultralytics: Ultralytics, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_worker_whose_trainer_does_not_load_says_why(
+    ultralytics: Ultralytics, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # The integration does not import on this worker.
-    models.MODEL_REGISTRY.clear()
     monkeypatch.delitem(sys.modules, "tlc_plugin_yolo.models.yolo")
     monkeypatch.delattr(models, "yolo")
     monkeypatch.setitem(sys.modules, "tlc_ultralytics", None)
     with PluginHarness.from_manifest(PLUGIN_DIR) as harness:
         assert harness.run_job(BODY)[-1]["message"] == (
-            "No training models are available on this worker because model discovery failed: "
-            "ModuleNotFoundError: import of tlc_ultralytics halted; None in sys.modules "
-            "The [yolo] extra is not installed in this plugin's environment: reinstall the plugin with it."
+            "YOLO can't be loaded on this worker (ModuleNotFoundError: import of tlc_ultralytics halted; None in "
+            "sys.modules). The [yolo] extra is not installed in this plugin's environment: reinstall the plugin "
+            "with it."
         )
 
 
