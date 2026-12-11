@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import math
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -19,7 +20,7 @@ from tlc_plugin_sdk.shared.tables import open_table, table_label
 from tlc_plugin_sdk.shared.url_utils import name_of, stem_of
 
 from tlc_plugin_yolo.models import load_trainer
-from tlc_plugin_yolo.request import FIELD_MODES, TASKS, YoloRequest, YoloRun, checkpoint_name
+from tlc_plugin_yolo.request import FIELD_MODES, TASKS, ULTRALYTICS_TASKS, YoloRequest, YoloRun, checkpoint_name
 
 if TYPE_CHECKING:
     from tlc_plugin_sdk.job_context import JobContext
@@ -30,6 +31,15 @@ logger = logging.getLogger(__name__)
 
 #: A task without instances (classification) collects no instance embeddings.
 NO_INSTANCES = {"instance_embeddings_dim": 0, "ground_truth_instance_embeddings": False}
+#: What a person calls the label column an instance task trains on, and the types tlc's ``AnnotationHelper`` gives it.
+LABEL_COLUMNS: Mapping[str, tuple[str, frozenset[str]]] = {
+    "detection": ("box", frozenset({"bounding_boxes", "legacy_bounding_boxes"})),
+    "segmentation": ("mask", frozenset({"segmentation"})),
+    "pose": ("keypoint", frozenset({"keypoints"})),
+    "obb": ("oriented box", frozenset({"oriented_bounding_boxes"})),
+}
+#: The counts a sentence spells out; a larger count is written in digits.
+COUNTS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 #: What a failed job asks a person to do, and one that ran out of memory.
 TRY_AGAIN = "try again, and see the Compute Service's log if it fails again"
 SMALLER = "lower Batch Size or Image Size, or choose a smaller model size"
@@ -167,8 +177,9 @@ def plan_training(request: YoloRequest, host_project: str = "") -> Plan:
 
     Raises:
         RequestProblems: When the trainer can't load on this worker, a table or its latest revision can't be opened,
-            the task can't be decided, the family has no checkpoint for it, or the run would go into another project
-            than the host's.
+            the task can't be decided, a table has several label columns of the task's kind or labels without class
+            names, the family has no checkpoint for the task, or the run would go into another project than the
+            host's.
 
     """
     trainer = load_trainer()
@@ -179,6 +190,10 @@ def plan_training(request: YoloRequest, host_project: str = "") -> Plan:
         val = _latest(val, "val_table_url") if val is not None else None
     labels = labels_task(train)
     task = _task(request, labels)
+    if task:
+        _labels_readable(train, task, "train_table_url")
+        if val is not None:
+            _labels_readable(val, task, "val_table_url")
     if task == "classification":
         request = request.model_copy(update=NO_INSTANCES)
     named = checkpoint_name(request.model_family, request.model_size, task) if task else ""
@@ -208,6 +223,59 @@ def _task(request: YoloRequest, labels: str) -> str:
         return request.task
     msg = "The labels don't show a task: choose one"
     raise RequestProblems.one(msg, "task")
+
+
+def _labels_readable(table: Any, task: str, field: str) -> None:
+    """Refuse a table whose labels YOLO can't read for ``task``, found the way the job finds them.
+
+    The integration's own resolution decides, with no label column named, as the trainer names none: an instance
+    task reads one label column of its kind, and every task needs the labels' class names. A table the resolution
+    refuses for another reason is the job's to report, as it starts.
+    """
+    from tlc_ultralytics.utils.dataset import (
+        get_value_map_from_table,
+        resolve_annotation_label_path,
+        resolve_classification_label_column,
+    )
+
+    ultralytics_task = ULTRALYTICS_TASKS[task]
+    try:
+        if task == "classification":
+            path = resolve_classification_label_column(table, None)
+        else:
+            path = resolve_annotation_label_path(table, None, ultralytics_task)
+    except ValueError as error:
+        logger.info("Could not find the label column of %s: %s", table.url, error)
+        if task in LABEL_COLUMNS:
+            noun, kinds = LABEL_COLUMNS[task]
+            columns = [name for name in table.columns if _annotation_type(table, name) in kinds]
+            if len(columns) > 1:
+                count = COUNTS[len(columns)] if len(columns) < len(COUNTS) else str(len(columns))
+                names = f"{', '.join(columns[:-1])} and {columns[-1]}"
+                msg = (
+                    f"The table has {count} {noun} columns, {names}, and YOLO trains on one: "
+                    f"choose a table with one {noun} column"
+                )
+                raise RequestProblems.one(msg, field) from None
+        return
+    try:
+        classes = get_value_map_from_table(table, path, ultralytics_task)
+    except ValueError as error:  # Pose and obb raise for labels without a value map; the other tasks answer None.
+        logger.info("Could not read the class names of %s: %s", table.url, error)
+        classes = None
+    if classes is None:
+        msg = "The labels have no class names: choose a table whose label column names its classes"
+        raise RequestProblems.one(msg, field)
+
+
+def _annotation_type(table: Any, column: str) -> str:
+    """The annotation type tlc gives a top-level column, or ``""`` for a column that isn't one."""
+    import tlc
+
+    try:
+        return tlc.helpers.AnnotationHelper.get(table, column).type.value
+    except ValueError:
+        return ""
 
 
 def _project(request: YoloRequest, host_project: str, train: Any) -> str:

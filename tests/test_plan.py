@@ -16,11 +16,12 @@ from tlc_plugin_yolo.request import YoloRequest
 
 UNLABELLED = "s3://bucket/root/Pets/datasets/pets/tables/unlabelled"
 SEGMENTS = "s3://bucket/root/Pets/datasets/pets/tables/segments"
+POSES = "s3://bucket/root/Pets/datasets/pets/tables/poses"
 
 
 @pytest.fixture
 def tables(ultralytics: Ultralytics) -> Ultralytics:
-    ultralytics.tables.update({UNLABELLED: "", SEGMENTS: "segmentation"})
+    ultralytics.tables.update({UNLABELLED: "", SEGMENTS: "segmentation", POSES: "pose"})
     return ultralytics
 
 
@@ -97,6 +98,43 @@ def test_use_latest_plans_on_the_newest_revisions_or_says_which_table_has_none(t
     assert _refused(use_latest=True) == ("train_table_url", sentence)
     tables.latest = {TRAIN: TRAIN + "-v2", VAL: LookupError("no revisions")}
     assert _refused(val_table_url=VAL, use_latest=True) == ("val_table_url", sentence)
+
+
+def test_a_table_with_several_label_columns_of_the_task_s_kind_is_refused_on_its_field(tables: Ultralytics) -> None:
+    boxes = {"yolo_annotation": "bounding_boxes", "coco_annotation": "bounding_boxes"}
+    tables.annotations[TRAIN] = {**boxes, "pascal_voc_annotation": "legacy_bounding_boxes"}
+    sentence = (
+        "The table has three box columns, yolo_annotation, coco_annotation and pascal_voc_annotation, and YOLO "
+        "trains on one: choose a table with one box column"
+    )
+    assert _refused() == ("train_table_url", sentence)
+    tables.annotations = {VAL: boxes}
+    assert _refused(val_table_url=VAL) == (
+        "val_table_url",
+        "The table has two box columns, yolo_annotation and coco_annotation, and YOLO trains on one: choose a "
+        "table with one box column",
+    )
+    tables.annotations = {SEGMENTS: {"masks": "segmentation", "polygons": "segmentation"}}
+    assert _refused(train_table_url=SEGMENTS)[1].startswith("The table has two mask columns, masks and polygons")
+    tables.annotations = {TRAIN: {"bbs": "bounding_boxes"}, VAL: {"bbs": "bounding_boxes"}}
+    assert _plan(val_table_url=VAL).task == "detection"
+
+
+def test_a_label_column_the_integration_refuses_for_another_reason_is_left_to_the_job(tables: Ultralytics) -> None:
+    tables.annotations[TRAIN] = {"bbs": "bounding_boxes", "masks": "segmentation"}
+    assert _plan().task == "detection"
+
+
+def test_labels_without_class_names_are_refused_on_their_field(tables: Ultralytics) -> None:
+    sentence = "The labels have no class names: choose a table whose label column names its classes"
+    tables.nameless = {CLASSES}
+    assert _refused(train_table_url=CLASSES) == ("train_table_url", sentence)
+    tables.nameless = {VAL}
+    assert _refused(val_table_url=VAL) == ("val_table_url", sentence)
+    tables.nameless = {POSES}
+    assert _refused(train_table_url=POSES) == ("train_table_url", sentence)
+    tables.nameless = {UNLABELLED}
+    assert _plan(train_table_url=UNLABELLED, pretrained_model_url="/models/best.pt").task == ""
 
 
 def test_a_table_that_cannot_be_opened_is_refused_on_its_field(tables: Ultralytics) -> None:

@@ -27,12 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A run body is the job's request, and the Assistant has a tool for it.** The body names its
   fields at the top level (`train_table_url`, `mode`, `model_family`, `model_size`, `task`, `epochs`,
   …) and any other key is refused; the check before a run answers the task, the checkpoint, the
-  tables' rows and the project. The Assistant's tool `train_yolo` is written from the same model. A
-  job queued with an earlier version's body fails with the refusal: start it again. The run records
-  the request it ran as `3LC/form`, on the tables' resolved revisions; the job reports the run as
-  `run`, each epoch's validation metrics, and a summary, and a failed job says what to do instead of
-  the exception's text. A latest table revision that can't be found is refused before the run,
-  instead of training on the revision given. Image Size goes up to 8192, and Extra Arguments refuses
+  tables' rows and the project, and refuses a table with several label columns of the task's kind
+  (two box columns, for detection) or whose labels name no classes, which failed only once the job
+  had started. The Assistant's tool `train_yolo` is written from the same model. A job queued with
+  an earlier version's body fails with the refusal: start it again. The run records the request it
+  ran as `3LC/form`, on the tables' resolved revisions; the job reports the run as `run`, each
+  epoch's validation metrics, and a summary, and a failed job says what to do instead of the
+  exception's text. A latest table revision that can't be found is refused before the run, instead
+  of training on the revision given. Image Size goes up to 8192, and Extra Arguments refuses
   `imgsz=`: the size has its own field.
 - The `[yolo]` extra requires `3lc-ultralytics>=0.5.4` (was `>=0.5.1`).
 - Accepts plugin SDK 0.6 (`3lc-compute-plugin-sdk<0.7.0`), so the plugin's workers get SDK 0.6's

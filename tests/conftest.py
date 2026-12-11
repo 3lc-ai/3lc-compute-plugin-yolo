@@ -12,7 +12,7 @@ from __future__ import annotations
 import importlib
 import os
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -51,6 +51,12 @@ class Table:
     newest: str | BaseException
     task: str  #: The task its labels show; ``""`` for labels YOLO doesn't train.
     rows: int = 10
+    annotations: dict[str, str] = field(default_factory=dict)  #: Its annotation columns, with the type tlc gives each.
+    classes: bool = True  #: Its labels name their classes.
+
+    @property
+    def columns(self) -> list[str]:
+        return ["image", *self.annotations]
 
     def __len__(self) -> int:
         return self.rows
@@ -58,7 +64,7 @@ class Table:
     def latest(self) -> Table:
         if isinstance(self.newest, BaseException):
             raise self.newest
-        return Table(self.newest, self.project_name, self.newest, self.task, self.rows)
+        return replace(self, url=self.newest)
 
 
 @dataclass
@@ -74,6 +80,9 @@ class Ultralytics:
         trainer: The trainer of the last training, as Ultralytics hands it to the callbacks.
         tables: The tables there are, by URL, with the task their labels show (``""`` for none).
         latest: The newest revision of a table, by URL, or what finding it raises.
+        annotations: A table's annotation columns, by URL, with the type tlc gives each; the integration can't
+            choose a label column among more than one, whatever their types.
+        nameless: The tables whose labels name no classes.
         best: Training leaves a ``best.pt``.
         between_batches: Called after each batch, e.g. to stop the job part-way.
         failure: Raised by ``train`` or ``collect`` after the first batch.
@@ -89,6 +98,8 @@ class Ultralytics:
         default_factory=lambda: {TRAIN: "detection", VAL: "detection", CLASSES: "classification"}
     )
     latest: dict[str, str | BaseException] = field(default_factory=dict)
+    annotations: dict[str, dict[str, str]] = field(default_factory=dict)
+    nameless: set[str] = field(default_factory=set)
     best: bool = False
     between_batches: Any = None
     failure: BaseException | None = None
@@ -97,7 +108,14 @@ class Ultralytics:
         if url not in self.tables:
             message = f"No table at {url}"
             raise FileNotFoundError(message)
-        return Table(url, "Pets", self.latest.get(url, url), self.tables[url])
+        return Table(
+            url,
+            "Pets",
+            self.latest.get(url, url),
+            self.tables[url],
+            annotations=self.annotations.get(url, {}),
+            classes=url not in self.nameless,
+        )
 
     def detect_task(self, url: str) -> dict[str, Any]:
         """``/detect-task``'s answer for a table that opens, as the plugin's detection gives it."""
@@ -191,6 +209,43 @@ def _integration(world: Ultralytics) -> tuple[ModuleType, ModuleType]:
     return integration, settings_module
 
 
+def _labels() -> ModuleType:
+    """The integration's label resolution: one annotation column, and the labels' class names."""
+
+    def resolve_annotation_label_path(table: Table, label_column_name: str | None, task: str) -> str:
+        if len(table.annotations) > 1:
+            message = f"Multiple annotation columns found in table: {', '.join(table.annotations)}"
+            raise ValueError(message)
+        return "bbs.instances_additional_data.label"
+
+    def resolve_classification_label_column(table: Table, label_column_name: str | None = None) -> str:
+        return "label"
+
+    def get_value_map_from_table(table: Table, label_column_name: str, task: str) -> dict[int, str] | None:
+        if table.classes:
+            return {0: "cat"}
+        if task in {"pose", "obb"}:
+            message = "Failed to get value map from table"
+            raise ValueError(message)
+        return None
+
+    dataset = ModuleType("tlc_ultralytics.utils.dataset")
+    vars(dataset).update(
+        resolve_annotation_label_path=resolve_annotation_label_path,
+        resolve_classification_label_column=resolve_classification_label_column,
+        get_value_map_from_table=get_value_map_from_table,
+    )
+    return dataset
+
+
+def _annotation(table: Table, column: str) -> SimpleNamespace:
+    """``AnnotationHelper.get``: the column's annotation type, or ``ValueError`` for a column that isn't one."""
+    if column not in table.annotations:
+        message = f"Column '{column}' is not an annotation column"
+        raise ValueError(message)
+    return SimpleNamespace(name=column, type=SimpleNamespace(value=table.annotations[column]))
+
+
 def _tlc(world: Ultralytics) -> ModuleType:
     def to_absolute(url: str) -> str:
         # As tlc's own: a relative path, "~/..." included, is taken from the working folder.
@@ -205,6 +260,7 @@ def _tlc(world: Ultralytics) -> ModuleType:
         Url=lambda url: SimpleNamespace(to_absolute=lambda: to_absolute(str(url))),
         active_run=lambda: world.active,
         close=close,
+        helpers=SimpleNamespace(AnnotationHelper=SimpleNamespace(get=_annotation)),
     )
     return tlc
 
@@ -232,6 +288,7 @@ def ultralytics(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     monkeypatch.setitem(sys.modules, "tlc", _tlc(world))
     monkeypatch.setitem(sys.modules, "tlc_ultralytics", integration)
     monkeypatch.setitem(sys.modules, "tlc_ultralytics.settings", settings)
+    monkeypatch.setitem(sys.modules, "tlc_ultralytics.utils.dataset", _labels())
     monkeypatch.setitem(sys.modules, "ultralytics.utils.downloads", _downloads())
     # The labels' task, as the SDK reads it from a table's schema.
     monkeypatch.setattr(modality, "detect_modality_from_table", lambda table: SimpleNamespace(modality=table.task))
