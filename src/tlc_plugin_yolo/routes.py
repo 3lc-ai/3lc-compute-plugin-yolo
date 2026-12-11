@@ -163,25 +163,6 @@ def get_route_handlers() -> list[BaseRouteHandler]:
             return Response({"deleted": True})
         return Response({"error": "Not found"})
 
-    @post("/projects/{project_id:str}/resolve-latest", status_code=200, sync_to_thread=True)
-    def resolve_latest(project_id: FromPath[str]) -> dict[str, Any]:
-        store = get_store()
-        if not store:
-            return {"error": "YOLO not initialized"}
-        existing = store.get_project(project_id)
-        if not existing:
-            return {"error": "Not found"}
-        try:
-            import tlc
-
-            train_url = str(tlc.Table.from_url(existing.train_table_url).latest().url)
-            val_url = ""
-            if existing.val_table_url:
-                val_url = str(tlc.Table.from_url(existing.val_table_url).latest().url)
-            return {"train_url": train_url, "val_url": val_url}
-        except Exception as e:
-            return {"error": str(e)}
-
     return [
         configure,
         models_status,
@@ -192,5 +173,4 @@ def get_route_handlers() -> list[BaseRouteHandler]:
         save_project,
         get_project,
         delete_project,
-        resolve_latest,
     ]
