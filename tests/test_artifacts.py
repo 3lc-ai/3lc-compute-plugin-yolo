@@ -14,6 +14,8 @@ from typing import Any
 import pytest
 
 from tlc_plugin_yolo import artifacts
+from tlc_plugin_yolo.plan import Plan
+from tlc_plugin_yolo.request import YoloRequest
 
 
 def _downloads(monkeypatch: pytest.MonkeyPatch, download: Any) -> None:
@@ -133,22 +135,28 @@ def training(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     yolo = importlib.import_module("tlc_plugin_yolo.models.yolo")
     monkeypatch.setattr(yolo, "cached_model", lambda name: name)
     logs: list[str] = []
-    callbacks = {"on_status": logs.append, "is_cancelled": lambda: outcome[0] == "cancel"}
-    params = {
-        "_run_name": "test",
-        "_project_root_url": "s3://project/root",
+    callbacks = {
+        "on_run": lambda _run: None,
+        "on_status": logs.append,
+        "on_epoch": lambda *_: None,
+        "is_cancelled": lambda: outcome[0] == "cancel",
     }
-    return SimpleNamespace(
-        model=yolo.YOLOModel(), params=params, callbacks=callbacks, metadata=metadata, outcome=outcome, logs=logs
-    )
+    model = yolo.YOLOModel()
+
+    def start(mode: str = "train", extra_args: str = "") -> Any:
+        request = YoloRequest(train_table_url="table", mode=mode, run="test", extra_args=extra_args)
+        plan = Plan(request, model, object(), None, "detection", "detection", "yolov8n.pt", "")
+        return getattr(model, mode)(plan, "s3://project/root", callbacks)
+
+    return SimpleNamespace(start=start, callbacks=callbacks, metadata=metadata, outcome=outcome, logs=logs)
 
 
 @pytest.mark.parametrize("mode", ["train", "collect"])
 def test_actual_run_is_reported_before_the_first_batch(training: Any, mode: str) -> None:
-    training.callbacks["on_run"] = training.logs.append
-    result = getattr(training.model, mode)({"train": "table"}, training.params, training.callbacks)
-    assert result["run_url"] == "s3://project/run"
-    assert training.logs.index(result["run_url"]) < training.logs.index("first batch")
+    training.callbacks["on_run"] = lambda run: training.logs.append(run.url)
+    result = training.start(mode)
+    assert result.run.url == "s3://project/run"
+    assert training.logs.index(result.run.url) < training.logs.index("first batch")
 
 
 @pytest.mark.parametrize("outcome", ["success", "failure", "early-failure", "cancel"])
@@ -161,9 +169,9 @@ def test_training_files_survive_plugin_remove_and_readd(
     training.outcome[0] = outcome
     if "failure" in outcome:
         with pytest.raises(RuntimeError, match="training failed"):
-            training.model.train({"train": "table"}, training.params, training.callbacks)
+            training.start()
     else:
-        training.model.train({"train": "table"}, training.params, training.callbacks)
+        training.start()
     output = Path(training.metadata["ultralytics_output_dir"])
     assert output.is_relative_to(tmp_path / "home/.3lc-training/yolo/jobs")
     assert training.metadata["ultralytics_output_host"]
@@ -176,37 +184,34 @@ def test_training_files_survive_plugin_remove_and_readd(
 
 
 def test_repeated_jobs_have_separate_outputs(training: Any) -> None:
-    training.model.train({"train": "table"}, training.params, training.callbacks)
+    training.start()
     first = training.metadata["ultralytics_output_dir"]
-    training.model.train({"train": "table"}, training.params, training.callbacks)
+    training.start()
     assert training.metadata["ultralytics_output_dir"] != first
 
 
 def test_explicit_output_overrides_are_preserved(training: Any, tmp_path: Path) -> None:
     chosen = tmp_path / "chosen"
-    training.params["extra_args"] = f"project={chosen} name=custom exist_ok=False"
-    training.model.train({"train": "table"}, training.params, training.callbacks)
+    training.start(extra_args=f"project={chosen} name=custom exist_ok=False")
     assert Path(training.metadata["ultralytics_output_dir"]) == chosen / "custom"
     assert (chosen / "custom/results.csv").exists()
 
 
 def test_repeated_explicit_names_keep_ultralytics_increment_behavior(training: Any, tmp_path: Path) -> None:
     chosen = tmp_path / "chosen"
-    training.params["extra_args"] = f"project={chosen} name=custom"
-    training.model.train({"train": "table"}, training.params, training.callbacks)
+    training.start(extra_args=f"project={chosen} name=custom")
     first = chosen / "custom/results.csv"
     first.write_text("preserve original results\n")
-    training.model.train({"train": "table"}, training.params, training.callbacks)
+    training.start(extra_args=f"project={chosen} name=custom")
     assert Path(training.metadata["ultralytics_output_dir"]) == chosen / "custom2"
     assert first.read_text() == "preserve original results\n"
 
 
 def test_failure_before_run_creation_logs_planned_and_actual_outputs(training: Any, tmp_path: Path) -> None:
     chosen = tmp_path / "chosen"
-    training.params["extra_args"] = f"save_dir={chosen}"
     training.outcome[0] = "no-run-failure"
     with pytest.raises(RuntimeError, match="before run creation"):
-        training.model.train({"train": "table"}, training.params, training.callbacks)
+        training.start(extra_args=f"save_dir={chosen}")
     assert training.metadata == {}
     assert any("Planned Ultralytics output folder" in line and str(chosen) in line for line in training.logs)
     assert any(line == f"Ultralytics outputs on this worker: {chosen}" for line in training.logs)
@@ -216,7 +221,7 @@ def test_failure_before_run_creation_logs_planned_and_actual_outputs(training: A
 @pytest.mark.parametrize("source", ["success", "active-run-only"])
 def test_collection_uses_durable_outputs(training: Any, source: str) -> None:
     training.outcome[0] = source
-    result = training.model.collect({"train": "table"}, training.params, training.callbacks)
+    result = training.start("collect")
     output = Path(training.metadata["ultralytics_output_dir"])
     assert (output / "results.csv").read_text() == "collected\n"
-    assert result["run_url"] == "s3://project/run"
+    assert result.run.url == "s3://project/run"

@@ -7,24 +7,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Derive the output project when the primary table changes; keep same-project settings, reset defaults across projects with Undo, and preserve explicit saved presets.
-
-
 ### Fixed
 
+- Fixed Collect passing a Pretrained Model URL that starts with `~` to Ultralytics as typed. It
+  reads the checkpoint from the home folder, as Train does.
+- Fixed a preset save naming a file outside the preset folder through its id. A preset's id is
+  letters, digits, `_` and `-`, and a save with any other id is refused.
 - Fixed Ultralytics training and collection outputs being lost when the plugin is removed or
   reinstalled. Default outputs use durable, unique worker-local folders recorded in the 3LC Run;
   named pretrained checkpoints use a separate reusable cache.
-- **Table-read errors explain what failed and keep the backend cause visible.** The form explains
-  that image aliases do not relocate table metadata or initialize storage access, and Start stays
-  disabled with that reason. Model-discovery failures and their setup hint also appear beside the
-  model picker and in Start's blocking reason.
+- **A run no longer sends the previous table's task.** When the train table changed, the task
+  detected for the table before stayed in the form until detection answered, and for good when it
+  failed, so a run started meanwhile sent it with the new table. The job now reads the task from the
+  labels of the table it opens, and the page shows the check's answer for the table in the field;
+  Task is chosen only for a table whose labels show none.
+- **A job on a worker where YOLO can't be loaded says why.** When model discovery failed, a run died
+  with "Model 'yolov8' not found in registry" while the real cause sat in the worker's log — seen
+  twice on one remote node: an API key refused by the production account service, then an unwritable
+  project root. The check and the job now refuse with "YOLO can't be loaded on this worker (…)" and a
+  hint for the known causes, which Start shows before a run; the next check tries again.
 
 ### Changed
 
+- **A run body is the job's request, and the Assistant has a tool for it.** The body names its
+  fields at the top level (`train_table_url`, `mode`, `model_family`, `model_size`, `task`, `epochs`,
+  …) and any other key is refused; the check before a run answers the task, the checkpoint, the
+  tables' rows and the project, and refuses a table with several label columns of the task's kind
+  (two box columns, for detection) or whose labels name no classes, which failed only once the job
+  had started. The Assistant's tool `train_yolo` is written from the same model. A job queued with
+  an earlier version's body fails with the refusal: start it again. The run records the request it
+  ran as `3LC/form`, on the tables' resolved revisions; the job reports the run as `run`, each
+  epoch's validation metrics, and a summary, and a failed job says what to do instead of the
+  exception's text. A latest table revision that can't be found is refused before the run, instead
+  of training on the revision given. Image Size goes up to 8192, and Extra Arguments refuses
+  `imgsz=`: the size has its own field.
+- **YOLO's page is the request's fields, and stays as it was while you are elsewhere in the Hub.**
+  Each field's name on the page is the parameter it sets, and Start Ultralytics YOLO starts the job
+  with them as they are (the runtime's `data-start` button); the page takes their defaults and ranges
+  from the model. YOLO asks to be kept (`[ui] capabilities = ["keep"]`): the tables, the model and the
+  settings are there when you come back, also after a reload; Reset in its heading starts it over.
+  As the form changes, the page asks YOLO what the run would do (`PLUGIN_API.state.check`) and shows
+  the task the labels show (in Task's first option), the training and validation rows, and the
+  checkpoint ("Checkpoint: yolov8n.pt, for detection."). Collect hides the fields only training
+  uses, and classification the instance fields.
+- **The model is chosen with three selects**, Model (YOLOv5u, YOLOv8, YOLO11), Size and Task, in
+  place of the checkpoint list with its task badge and the Model select with one option ("YOLO").
+  **The YOLOv5u checkpoints are back** (`yolov5nu.pt` … `yolov5xu.pt`, detection only), as 0.2.7
+  offered them. Instance Embeddings is a number of dimensions.
+- **The job list replaces the Job status and Log cards** (`<tlc-job-list>`, "YOLO jobs"): each job as
+  the Queue shows it, with its progress and timing, a metric card per validation metric, its latest
+  line, Open and Stop, also a job started elsewhere or one that ended while the page was away. The Log
+  card's history of lines is gone. The job no longer sends the `epoch_progress` and `job_status`
+  events.
+- The page's help ("What YOLO collects") holds 0.2.7's header text, and the heading carries the
+  Ultralytics wordmark again.
+- **YOLO needs Compute Service 1.3 and Hub 1.3** (`min_service_version`, `min_frontend_version`),
+  which serve the check, the start button and the job list.
+- The routes `/models`, `/models/status`, `/models/{name}/params`, `/detect-task`, `GET /projects/{id}`
+  and `/projects/{id}/resolve-latest` are gone: the check answers what the page asked them, and the
+  preset bar lists, saves and deletes presets, and never reads one alone.
 - The `[yolo]` extra requires `3lc-ultralytics>=0.5.4` (was `>=0.5.1`).
 - Accepts plugin SDK 0.6 (`3lc-compute-plugin-sdk<0.7.0`), so the plugin's workers get SDK 0.6's
   worker: a job's outcome survives a controller that disconnects or restarts mid-run.
+
 #### Browse panel
 
 - **The Browse panel under Pretrained Model URL is the SDK's file chooser.** A Location line names the
@@ -35,32 +80,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Presets
 
 - **The Config bar is the SDK's preset bar.** One line at the top of the form: a select with Default
-  settings and the saved presets (model, task and age in the label), Save as… that opens a prefilled
-  name field in the bar, and a trash icon that asks in the bar. The entry the form came from gains
-  "· modified" once the form differs; picking it again reverts. A preset is a template of the whole
-  form, tables included: picking one fills the form, only Save writes one, and **Train no longer saves
-  into the selected config**, so a setup kept as a reference stays as it was. The "Config Name" field
-  and "+ New", "Save New" and "Delete" are gone with the bar. Saved configs appear as presets as they
-  are; the config the old bar remembered opens once more, then the page opens as it was last left in
-  this browser.
+  settings and the saved presets (model, and task or mode, in the label), Save as… that opens a
+  prefilled name field in the bar, and a trash icon that asks in the bar. The entry the form came from
+  gains "· modified" once the form differs; picking it again reverts. A preset is a template of the
+  whole form, tables included: picking one fills the form, only Save writes one, and **Train no longer
+  saves into the selected config**, so a setup kept as a reference stays as it was. The "Config Name"
+  field and "+ New", "Save New" and "Delete" are gone with the bar. Saved configs appear as presets
+  and open as before, and the page opens as it was last left in this browser.
+- **A new preset is stored as the request** (`request`), the run body's fields. A 0.2.7 config's
+  checkpoint opens as its Model and Size, and its task as Task when its checkpoint names one. A version
+  before this one lists a preset saved by this one by its name, and opens it as an empty form.
 - **Opened from a table**, the table replaces the preset's tables (a validation table it does not
   cover is cleared) and stays while the page is open, also when another preset is picked.
-- The run body's `project_config` carries the preset's `id` and `name` only while the form is
-  unchanged from it, so the job card can name it. Requires SDK 0.5.5.
+- The run body carries the preset's id as `config_id` only while the form is unchanged from it, and a
+  run that ends records it as the preset's last use. The job's title starts with the preset's name.
 
 #### Actions that cannot run yet
 
-- **Start waits until a run can start, and says why.** It stays disabled until there is a train
-  table, the table has been read, and a model is chosen; the line under it and its tooltip name the
-  first thing missing ("Choose a train table to enable Start Ultralytics YOLO Training.", "Wait while
-  the train table is read to enable …", "Choose another train table to enable …: this one could not
-  be read."), with the label the button shows in Collect mode ("Start Collection"). It also waits for
-  the model list, and says so when no models could be loaded. This replaces the "Please select…"
-  alerts. A press sends one run request: Start stays disabled until it answers.
+- **Start waits until a run can start, and says why.** Start Ultralytics YOLO stays disabled until
+  there is a training table and YOLO's check answers that the run can start; the line under it and its
+  tooltip name the first thing missing, led by the field it is about ("Choose a table to enable Start
+  Ultralytics YOLO.", "Training table: The table can't be opened: choose a table that exists",
+  "Model: YOLOv5u has only detection checkpoints: choose YOLOv8 or YOLO11", "Epochs: Value must be less
+  than or equal to 1000."), in the words the job and the tool use. This replaces the "Please select…"
+  alerts. A press starts one job.
 - **Swap ⇅ is disabled while both table fields are empty**, and says so in its tooltip.
-- **The Train Table URL and Model are marked required** in the Hub's style: a red * on the label, and
-  a red wash while the train table field is empty.
-- `/detect-task` answers a table that cannot be read with an `error` as well as its `details`.
+- **The Training table is marked required** in the Hub's style: a red * on the label, and a red wash
+  while the field is empty.
 
 #### Data movement
 
@@ -74,13 +120,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A train table that does not open fails the run before any weights download.** Training and
   collection opened the tables only after `YOLO()` had loaded, and possibly downloaded, the model.
 
-
 #### Other changes
+
 - **The train and validation table fields are the Hub's table fields (`<tlc-table-field>`).**
   Browse…, or a double-click in an empty field, opens Browse Tables. It opens at the table the field
-  holds and tags the table the other field holds ("Train Table"), so picking validation starts where
-  train is. The plugin now needs Hub 1.2.0 (`min_frontend_version`); an older Hub shows it disabled
-  with an update badge.
+  holds and tags the table the other field holds ("Training table"), so picking validation starts
+  where training is.
 - Lock the staged 3lc 3.5.0.dev149866 and SDK 0.5.0.20261007121635.34.1; require the staged core
   directly (`3lc>=3.5.0.dev149866,<4.0.0`, also the floor of the `3lc[pacmap,umap]` extra) and resolve
   it from the `staging` index.
@@ -93,19 +138,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   need only `UV_INDEX_STAGING_USERNAME` / `UV_INDEX_STAGING_PASSWORD`.
 - Stamp and validate package and manifest versions together before publication.
 - Manual builds publish only to private CloudRepo when explicitly requested.
-
-### Fixed
-
-- **A run no longer sends the previous table's task.** When the train table changed, the task
-  detected for the table before stayed in the form until detection answered, and for good when it
-  failed, so a run started meanwhile sent it with the new table. The task is now cleared as soon as
-  the table changes, Start waits for the answer, and an answer for a table no longer in the field is
-  ignored.
-- **A job on a worker with no models says why.** When model discovery failed, a run died with
-  "Model 'yolov8' not found in registry" while the real cause sat in the worker's log — seen twice
-  on one remote node: an API key refused by the production account service, then an unwritable
-  project root. The job failure now carries the discovery error and a hint for the known causes,
-  discovery is retried once before giving up, and the models status route shares the same hints.
 
 ## [0.2.7] - 2026-10-07
 
