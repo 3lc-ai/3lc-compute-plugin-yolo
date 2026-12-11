@@ -1,0 +1,242 @@
+# Copyright 2026 3LC Inc.
+# SPDX-License-Identifier: AGPL-3.0-only
+"""The plugin on fakes of the Ultralytics integration and of ``tlc``, for tests that harness it as a worker does.
+
+The integration is the plugin's ``[yolo]`` extra, which CI does not install, and ``tlc`` needs an API key to
+import. The fakes record what the plugin hands them: the checkpoint and task ``YOLO`` is made with, the
+arguments of its ``train`` or ``collect``, the integration's ``Settings``, and what the run is given.
+"""
+
+from __future__ import annotations
+
+import importlib
+import os
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from typing import Any
+
+import pytest
+
+from tlc_plugin_yolo import models, runtime
+
+PLUGIN_DIR = Path(__file__).resolve().parents[1] / "src" / "tlc_plugin_yolo"
+TRAIN = "s3://bucket/root/Pets/datasets/pets/tables/train"
+VAL = "s3://bucket/root/Pets/datasets/pets/tables/val"
+CLASSES = "s3://bucket/root/Pets/datasets/breeds/tables/train"
+RUN = "s3://bucket/root/Pets/runs/run-1"
+
+
+@dataclass
+class Run:
+    """A 3LC run as the integration makes it: the plugin records parameters and a stop on it."""
+
+    url: str
+    parameters: dict[str, Any] = field(default_factory=dict)
+    status: str = "running"
+
+    def set_parameters(self, values: dict[str, Any]) -> None:
+        self.parameters.update(values)
+
+    def set_status_cancelled(self) -> None:
+        self.status = "cancelled"
+
+
+@dataclass
+class Table:
+    url: str
+    project_name: str
+    newest: str | BaseException
+
+    def latest(self) -> Table:
+        if isinstance(self.newest, BaseException):
+            raise self.newest
+        return Table(self.newest, self.project_name, self.newest)
+
+
+@dataclass
+class Ultralytics:
+    """What the fakes were handed, and how they behave.
+
+    Attributes:
+        home: The home folder the plugin writes under (its store, checkpoints and outputs).
+        yolo: One entry per ``YOLO(...)``: ``model``, ``task``, and ``train`` or ``collect`` with their arguments.
+        settings: The keyword arguments of each ``Settings(...)``.
+        run: The run the integration makes.
+        active: The run ``tlc.active_run()`` answers: the integration's, from the start of a collection on.
+        trainer: The trainer of the last training, as Ultralytics hands it to the callbacks.
+        tables: The tables there are, by URL, with their task (for the page's detection).
+        latest: The newest revision of a table, by URL, or what finding it raises.
+        best: Training leaves a ``best.pt``.
+        between_batches: Called after each batch, e.g. to stop the job part-way.
+        failure: Raised by ``train`` or ``collect`` after the first batch.
+    """
+
+    home: Path
+    yolo: list[dict[str, Any]] = field(default_factory=list)
+    settings: list[dict[str, Any]] = field(default_factory=list)
+    run: Run = field(default_factory=lambda: Run(RUN))
+    active: Run | None = None
+    trainer: Any = None
+    tables: dict[str, str] = field(
+        default_factory=lambda: {TRAIN: "detection", VAL: "detection", CLASSES: "classification"}
+    )
+    latest: dict[str, str | BaseException] = field(default_factory=dict)
+    best: bool = False
+    between_batches: Any = None
+    failure: BaseException | None = None
+
+    def open_table(self, url: str) -> Table:
+        if url not in self.tables and url not in self.latest.values():
+            message = f"No table at {url}"
+            raise FileNotFoundError(message)
+        return Table(url, "Pets", self.latest.get(url, url))
+
+    def detect_task(self, url: str) -> dict[str, Any]:
+        """``/detect-task``'s answer for a table that opens, as the plugin's detection gives it."""
+        task = self.tables[url]
+        return {
+            "task": task,
+            "details": f"Detected task: {task}",
+            "project_name": "Pets",
+            "project_url": "s3://bucket/root/Pets",
+            "project_root_url": "s3://bucket/root",
+        }
+
+    @property
+    def jobs(self) -> Path:
+        """Where Ultralytics' output folders go on the worker."""
+        return self.home / ".3lc-training" / "yolo" / "jobs"
+
+
+def _seen(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """A call's arguments as the test compares them: tables by URL, ``Settings`` by its arguments."""
+    seen = dict(kwargs)
+    seen["tables"] = {split: table.url for split, table in kwargs["tables"].items()}
+    seen["settings"] = dict(vars(kwargs["settings"]))
+    seen.pop("progress_callback", None)
+    return seen
+
+
+def _integration(world: Ultralytics) -> tuple[ModuleType, ModuleType]:
+    def batches(callback: Any, holder: Any) -> None:
+        for batch in range(2):
+            holder.batch_i = batch
+            callback(holder)
+            if world.between_batches is not None:
+                world.between_batches()
+            if world.failure is not None:
+                raise world.failure
+
+    class YOLO:
+        def __init__(self, model: str, task: str | None = None) -> None:
+            self.calls: dict[str, Any] = {"model": model, "task": task}
+            world.yolo.append(self.calls)
+            self.callbacks: dict[str, Any] = {}
+
+        def add_callback(self, event: str, callback: Any) -> None:
+            self.callbacks[event] = callback
+
+        def train(self, **kwargs: Any) -> Any:
+            self.calls["train"] = _seen(kwargs)
+            output = Path(kwargs["project"]) / kwargs["name"]
+            output.mkdir(parents=True, exist_ok=True)
+            self.trainer = world.trainer = SimpleNamespace(
+                _run=world.run,
+                _settings=kwargs["settings"],
+                save_dir=output,
+                nb=2,
+                batch_i=0,
+                stop=False,
+                metrics={},
+                loss_items=None,
+            )
+            if world.best:
+                (output / "weights").mkdir()
+                self.trainer.best = output / "weights" / "best.pt"
+                self.trainer.best.write_bytes(b"best")
+            self.callbacks["on_train_start"](self.trainer)
+            for _ in range(kwargs["epochs"]):
+                batches(self.callbacks["on_train_batch_end"], self.trainer)
+                self.callbacks["on_train_epoch_end"](self.trainer)
+                self.trainer.metrics = {"metrics/mAP50(B)": 0.5}
+                self.callbacks["on_fit_epoch_end"](self.trainer)
+                if self.trainer.stop:
+                    break
+            return SimpleNamespace(results_dict={"metrics/mAP50(B)": 0.5})
+
+        def collect(self, **kwargs: Any) -> None:
+            self.calls["collect"] = _seen(kwargs)
+            world.active = world.run
+            validator = SimpleNamespace(_run=world.run, _current_split="train", dataloader=[1, 2], batch_i=None)
+            self.callbacks["on_val_start"](validator)
+            batches(self.callbacks["on_val_batch_end"], validator)
+            self.tlc_run = world.run
+
+    def settings(**kwargs: Any) -> SimpleNamespace:
+        world.settings.append(kwargs)
+        return SimpleNamespace(**kwargs)
+
+    integration = ModuleType("tlc_ultralytics")
+    vars(integration)["YOLO"] = YOLO
+    settings_module = ModuleType("tlc_ultralytics.settings")
+    vars(settings_module)["Settings"] = settings
+    return integration, settings_module
+
+
+def _tlc(world: Ultralytics) -> ModuleType:
+    def to_absolute(url: str) -> str:
+        # As tlc's own: a relative path, "~/..." included, is taken from the working folder.
+        return url if "://" in url or os.path.isabs(url) else os.path.join(os.getcwd(), url)
+
+    def close() -> None:
+        world.active = None
+
+    tlc = ModuleType("tlc")
+    vars(tlc).update(
+        Table=SimpleNamespace(from_url=world.open_table),
+        Url=lambda url: SimpleNamespace(to_absolute=lambda: to_absolute(str(url))),
+        active_run=lambda: world.active,
+        close=close,
+    )
+    return tlc
+
+
+def _downloads() -> ModuleType:
+    def attempt_download_asset(path: str) -> str:
+        Path(path).write_bytes(b"checkpoint")
+        return path
+
+    downloads = ModuleType("ultralytics.utils.downloads")
+    vars(downloads)["attempt_download_asset"] = attempt_download_asset
+    return downloads
+
+
+@pytest.fixture
+def ultralytics(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
+    """The fakes in place, the plugin's model loaded on them, and the plugin's home in ``tmp_path``.
+
+    A harness entered after this fixture initialises the plugin on the fakes: ``initialise_runtime`` finds
+    the model loaded and makes its store under the fake home.
+    """
+    world = Ultralytics(tmp_path / "home")
+    monkeypatch.setattr(Path, "home", lambda: world.home)
+    integration, settings = _integration(world)
+    monkeypatch.setitem(sys.modules, "tlc", _tlc(world))
+    monkeypatch.setitem(sys.modules, "tlc_ultralytics", integration)
+    monkeypatch.setitem(sys.modules, "tlc_ultralytics.settings", settings)
+    monkeypatch.setitem(sys.modules, "ultralytics.utils.downloads", _downloads())
+    # The model module imports the integration as it loads, so it is loaded again on the fakes, and
+    # unloaded afterwards with the registry, the discovery error and the store as they were.
+    registered = dict(models.MODEL_REGISTRY)
+    monkeypatch.setitem(sys.modules, "tlc_plugin_yolo.models.yolo", None)
+    monkeypatch.delitem(sys.modules, "tlc_plugin_yolo.models.yolo")
+    monkeypatch.setattr(models, "yolo", None, raising=False)
+    monkeypatch.delattr(models, "yolo")
+    monkeypatch.setattr(models, "DISCOVERY_ERROR", "")
+    monkeypatch.setattr(runtime, "_store", None)
+    importlib.import_module("tlc_plugin_yolo.models.yolo")
+    yield world
+    models.MODEL_REGISTRY.clear()
+    models.MODEL_REGISTRY.update(registered)
