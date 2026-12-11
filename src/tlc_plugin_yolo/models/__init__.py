@@ -5,18 +5,21 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from tlc_plugin_sdk.request import RequestProblems
 
 from tlc_plugin_yolo.fields import MODEL_NAME
-from tlc_plugin_yolo.models.base import BaseTrainingModel
+
+if TYPE_CHECKING:
+    from tlc_plugin_yolo.models.yolo import YOLOModel
 
 logger = logging.getLogger(__name__)
 
-MODEL_REGISTRY: dict[str, BaseTrainingModel] = {}
+MODEL_REGISTRY: dict[str, YOLOModel] = {}
 
 
-def register_model(model: BaseTrainingModel) -> None:
+def register_model(model: YOLOModel) -> None:
     """Register a model instance."""
     MODEL_REGISTRY[model.name] = model
     logger.info("Registered training model: %s (%s)", model.name, model.display_name)
@@ -90,14 +93,7 @@ def discovery_failure() -> str:
     )
 
 
-def registry_failure_message(model_name: str) -> str:
-    """Why ``model_name`` cannot run here: the discovery failure when there was one, never a bare 'not found'."""
-    if not MODEL_REGISTRY:
-        return discovery_failure()
-    return f"Model '{model_name}' not found in registry (available: {', '.join(sorted(MODEL_REGISTRY))})"
-
-
-def load_trainer() -> BaseTrainingModel:
+def load_trainer() -> YOLOModel:
     """The YOLO trainer, its library loaded on this worker.
 
     Raises:

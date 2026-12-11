@@ -151,7 +151,7 @@ test(`an accepted job is tracked with ${hasSubmitted ? "new" : "older"} preset h
   Object.assign(h.context, {
     trPresets: hasSubmitted ? { submitted: () => { draftsCleared++; } } : {},
     _trSubmitting: false, trStartBlocker: () => "", trGate: () => {},
-    trCollectFormData: () => data, trBuildRunBody: async () => ({ project_config: data }),
+    trCollectFormData: () => data, trBuildRunBody: async () => ({ ...data }),
   });
   h.context.PluginJobs.start = async () => { submits++; return { job_id: "submitted-job" }; };
   h.context.trStartTraining();

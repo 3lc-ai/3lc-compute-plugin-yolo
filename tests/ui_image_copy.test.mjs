@@ -20,7 +20,7 @@ function harness(planRun = async () => ({})) {
     _trPost: async (path, form) => {
       assert.equal(path, '/api/plugins/yolo/configuration');
       assert.equal(form.id, 'preset-id');
-      return { params: { project_config: form, image_resize_max_edge: form.use_latest ? null : Number(form.params.imgsz) } };
+      return { params: { train_table_url: form.train_table_url, use_latest: form.use_latest, imgsz: Number(form.params.imgsz) } };
     },
     document: { getElementById: (id) => id === 'tr-image-copy-size-note' ? note : null },
     trCollectFormData: () => data, trPresets: { presetId: () => 'preset-id', presetName: () => 'My preset' } };
@@ -32,12 +32,12 @@ const copyPlan = (edge = 640) => ({ refs: [{ reach: 'choose', options: ['copy', 
 
 test('selection preview warns before Train, using the exact generic run plan only', async () => {
   const bodies = [];
-  const { ctx, data, note } = harness(async (body) => { bodies.push(body); return copyPlan(body.image_resize_max_edge); });
+  const { ctx, data, note } = harness(async (body) => { bodies.push(body); return copyPlan(body.imgsz); });
   data.params.imgsz = '1280';
   await ctx.trCheckImageCopySize();
   assert.equal(bodies.length, 1);
-  assert.equal(bodies[0].image_resize_max_edge, 1280);
-  assert.equal(bodies[0].project_config.train_table_url, data.train_table_url);
+  assert.equal(bodies[0].imgsz, 1280);
+  assert.equal(bodies[0].train_table_url, data.train_table_url);
   assert.match(note.textContent, /4000 × 3000.*Model input: 1280 px.*off by default/);
   assert.equal(note.style.display, '');
   await ctx.trCheckImageCopySize();
@@ -90,8 +90,7 @@ test('latest-revision runs remain unchanged and cannot offer unproven resized co
   const { ctx, data, note } = harness(async () => { calls += 1; return copyPlan(); });
   data.use_latest = true;
   const body = await ctx.trBuildRunBody(data);
-  assert.equal(body.image_resize_max_edge, null);
-  assert.equal(body.project_config.use_latest, true, 'ordinary training keeps latest revision behavior');
+  assert.equal(body.use_latest, true, 'ordinary training keeps latest revision behavior');
   await ctx.trCheckImageCopySize();
   assert.equal(calls, 0);
   assert.match(note.textContent, /Select a fixed table revision/);
@@ -100,5 +99,5 @@ test('latest-revision runs remain unchanged and cannot offer unproven resized co
   assert.equal(calls, 1);
   assert.match(note.textContent, /off by default/);
   const manifest = readFileSync(new URL('../src/tlc_plugin_yolo/plugin.toml', import.meta.url), 'utf8');
-  assert.match(manifest, /image_resize_requires_fixed_tables_field = "project_config\.use_latest"/);
+  assert.match(manifest, /image_resize_requires_fixed_tables_field = "use_latest"/);
 });

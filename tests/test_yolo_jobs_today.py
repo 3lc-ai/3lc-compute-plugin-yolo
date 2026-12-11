@@ -1,7 +1,7 @@
 # Copyright 2026 3LC Inc.
 # SPDX-License-Identifier: AGPL-3.0-only
 """Train and collect as a worker runs them: what the Ultralytics integration is handed, what the run records, and
-the job's events, for the body today's page sends and the body YOLO 0.2.7's page sent."""
+the job's events, for the body today's page starts and for a preset YOLO 0.2.7 saved."""
 
 from __future__ import annotations
 
@@ -17,8 +17,10 @@ pytest.importorskip("tlc_plugin_sdk.page_harness")
 from conftest import CLASSES, PLUGIN_DIR, RUN, TRAIN, VAL, Ultralytics
 from tlc_plugin_sdk.harness import PluginHarness
 from tlc_plugin_sdk.job_context import JobContext
+from tlc_plugin_sdk.request import validate_request
 
 from tlc_plugin_yolo import models
+from tlc_plugin_yolo.request import FIELD_MODES, YoloRequest
 
 # What today's page posts to /configuration: its number fields as typed, its checkboxes as booleans.
 PAGE_PARAMS = {
@@ -63,12 +65,18 @@ PAGE_FORM = {
     "id": "",
     "name": "",
 }
-# The same settings as /configuration answers them, in the run body and in the run's recorded form.
-PARAMS = {
+# The request /configuration answers for that form, with the project and run name the host reads too.
+REQUEST = {
+    "train_table_url": TRAIN,
+    "val_table_url": VAL,
+    "use_latest": False,
+    "mode": "train",
+    "task": "",
+    "model_family": "yolov8",
+    "model_size": "small",
     "pretrained_model_url": "",
     "copy_model_to_run": True,
     "workers": 8,
-    "model": "yolov8s.pt",
     "epochs": 2,
     "batch": 8,
     "imgsz": 320,
@@ -77,8 +85,8 @@ PARAMS = {
     "optimizer": "auto",
     "patience": 50,
     "device": "",
-    "extra_args": "",
-    "image_embeddings_dim": "2",
+    "extra_args": {},
+    "image_embeddings_dim": 2,
     "image_embeddings_reducer": "umap",
     "conf_thres": 0.1,
     "max_det": 300,
@@ -88,11 +96,29 @@ PARAMS = {
     "exclude_zero_weight_collection": False,
     "collection_disable": False,
     "collection_val_only": False,
-    "collection_epoch_start": "",
+    "collection_epoch_start": None,
     "collection_epoch_interval": 1,
-    "instance_embeddings_dim": 2,
     "instance_embeddings_reducer": "umap",
+    "instance_embeddings_dim": 2,
     "ground_truth_instance_embeddings": True,
+    "project": "Pets",
+    "run": "first",
+    "config_id": "",
+}
+BODY = {**REQUEST, "project_name": "Pets", "run_name": "first"}
+# What the run records: the request without the preset, and in Collect without the fields only training uses.
+FORM = {key: value for key, value in REQUEST.items() if key != "config_id"}
+COLLECTED = {key: value for key, value in FORM.items() if key not in FIELD_MODES} | {"mode": "collect"}
+# What the summary of a training of that form details.
+DETAILS = {
+    "run": "run-1",
+    "epochs": "2 of 2",
+    "task": "detection",
+    "task from labels": "detection",
+    "checkpoint": "yolov8s.pt",
+    "train rows": 10,
+    "validation rows": 10,
+    "project": "Pets",
 }
 # What the integration's Settings gets in both modes, and in Train only.
 SETTINGS = {
@@ -116,8 +142,8 @@ TRAIN_SETTINGS = {
     "collection_disable": False,
     "collection_epoch_interval": 1,
 }
-# YOLO 0.2.7's page saved the form as a config, then sent it inline with the config's id. Its numbers are text,
-# its form had no Collect loss, and it kept alias overrides inside the parameters.
+# A preset YOLO 0.2.7's page saved, as today's page applies and posts it. Its numbers are text, its form had no
+# Collect loss, and it kept alias overrides inside the parameters.
 OLD_ID = "6f1d8c1e-0d0f-4d55-9a4e-3f2b8b0a7c11"
 OLD_PARAMS = {
     "model": "yolov5su.pt",
@@ -161,6 +187,7 @@ OLD_FORM = {
     "use_latest": False,
     "params": OLD_PARAMS,
 }
+# The body YOLO 0.2.7's page started.
 OLD_BODY = {"project_id": OLD_ID, "project_name": "Pets", "project_config": OLD_FORM}
 
 
@@ -194,6 +221,11 @@ def _custom(events: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
     return [event["payload"] for event in _of(events, "custom") if event["name"] == name]
 
 
+def _outputs(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """The job's outputs by name, the last value of each."""
+    return {event["name"]: event["value"] for event in _of(events, "output")}
+
+
 def _output(call: dict[str, Any], ultralytics: Ultralytics) -> dict[str, Any]:
     """A train or collect call without its output folder, after checking it is a new one under the worker's home."""
     call = dict(call)
@@ -208,13 +240,7 @@ def _checkpoint(ultralytics: Ultralytics, name: str) -> str:
 
 def test_todays_page_body_trains_on_its_tables(harness: PluginHarness, ultralytics: Ultralytics) -> None:
     body = _body(harness, PAGE_FORM)
-    assert body == {
-        "project_config": {**PAGE_FORM, "params": PARAMS},
-        "project_id": "",
-        "project_name": "Pets",
-        "image_resize_max_edge": 320,
-        "project_root_url": "s3://bucket/root",
-    }
+    assert body == {**BODY, "project_root_url": "s3://bucket/root"}
     events = harness.run_job(body)
 
     assert events[-1] == {"event": "done", "status": "completed", "job_id": "job-1"}
@@ -247,6 +273,12 @@ def test_todays_page_body_trains_on_its_tables(harness: PluginHarness, ultralyti
         (100.0, "Epoch 2/2"),
         (100.0, "Done"),
     ]
+    # Each epoch's validation metrics are the job card's metric cards.
+    assert [(event["label"], event["value"]) for event in _of(events, "metric")] == [("mAP50(B)", 0.5)] * 2
+    outputs = _outputs(events)
+    assert outputs["title"] == "first · yolov8s · Train"
+    assert outputs["run"] == {"url": RUN, "name": "run-1", "metrics": {"metrics/mAP50(B)": 0.5}}
+    assert outputs["summary"] == {"message": "Trained yolov8s on pets/train for 2 epochs.", "details": DETAILS}
     # The page's own panel draws from these: each batch, then each epoch's metrics.
     batch = {"phase": "train", "total_batches": 2}
     assert [(p["epoch"], p["total_epochs"], p["metrics"]) for p in _custom(events, "epoch_progress")] == [
@@ -261,19 +293,9 @@ def test_todays_page_body_trains_on_its_tables(harness: PluginHarness, ultralyti
     assert status[0] == {"job_id": "job-1", "status": "running", "message": "Training started"}
     assert {payload["status"] for payload in status} == {"running"}
 
-    # The run keeps the form it ran with, and where Ultralytics wrote on this worker.
+    # The run keeps the request it ran, and where Ultralytics wrote on this worker.
     recorded = ultralytics.run.parameters
-    assert recorded["3LC/form"] == {
-        "project_name": "Pets",
-        "run_name": "first",
-        "model_name": "yolov8",
-        "mode": "train",
-        "task_type": "detection",
-        "train_table_url": TRAIN,
-        "val_table_url": VAL,
-        "use_latest": False,
-        "params": PARAMS,
-    }
+    assert recorded["3LC/form"] == FORM
     assert Path(recorded["ultralytics_output_dir"]).parent == ultralytics.jobs.resolve()
     assert recorded["ultralytics_output_host"]
     assert ultralytics.run.status == "running"
@@ -297,8 +319,8 @@ def test_todays_page_body_collects_on_its_tables(harness: PluginHarness, ultraly
     assert [event["run_url"] for event in _of(events, "result")] == [RUN]
     assert _progress(events) == [(50.0, "Collecting batch 1/2"), (100.0, "Collecting batch 2/2"), (100.0, "Done")]
     assert _custom(events, "job_status")[0]["message"] == "Collection started"
-    assert ultralytics.run.parameters["3LC/form"]["mode"] == "collect"
-    assert ultralytics.run.parameters["3LC/form"]["params"] == PARAMS
+    assert _outputs(events)["summary"]["message"] == "Collected 3LC metrics with yolov8s on pets/train and pets/val."
+    assert ultralytics.run.parameters["3LC/form"] == COLLECTED
 
 
 def test_without_a_validation_table_train_skips_validation_and_collect_reads_one_table(
@@ -314,24 +336,23 @@ def test_without_a_validation_table_train_skips_validation_and_collect_reads_one
     assert ultralytics.run.parameters["3LC/form"]["val_table_url"] == ""
 
 
-def test_a_body_without_a_run_name_or_project_lets_the_integration_choose(
+def test_a_body_without_a_run_name_or_project_goes_into_the_train_tables_project(
     harness: PluginHarness, ultralytics: Ultralytics
 ) -> None:
     for mode in ("train", "collect"):
         harness.run_job(_body(harness, _form(mode=mode, run_name="", project_name="")))
     trained, collected = ultralytics.settings
-    # Training names its run itself; collection leaves the name to the integration. Neither names a
-    # project: the integration takes the train table's.
+    # Training names its run itself; collection leaves the name to the integration.
     assert trained["run_name"]
     assert "run_name" not in collected
-    assert "project_name" not in trained
-    assert "project_name" not in collected
+    assert trained["project_name"] == collected["project_name"] == "Pets"
 
 
 def test_a_classification_table_trains_a_classifier_without_instance_embeddings(
     harness: PluginHarness, ultralytics: Ultralytics
 ) -> None:
-    # The page draws no instance embedding fields for a classification table, and offers -cls checkpoints.
+    # The page draws no instance embedding fields for a classification table, and offers -cls checkpoints. The body
+    # has those fields at their defaults: the plan turns them off for the task.
     params = {key: value for key, value in PAGE_PARAMS.items() if not key.startswith(("instance", "ground"))}
     form = {
         **PAGE_FORM,
@@ -341,7 +362,7 @@ def test_a_classification_table_trains_a_classifier_without_instance_embeddings(
         "params": {**params, "model": "yolov8n-cls.pt"},
     }
     body = _body(harness, form)
-    assert not [key for key in body["project_config"]["params"] if key.startswith(("instance", "ground"))]
+    assert (body["model_family"], body["model_size"], body["task"]) == ("yolov8", "nano", "")
 
     assert harness.run_job(body)[-1]["event"] == "done"
     (made,) = ultralytics.yolo
@@ -390,8 +411,8 @@ def test_use_latest_runs_on_the_newest_revisions_and_records_them(
 ) -> None:
     ultralytics.latest = {TRAIN: TRAIN + "-v2", VAL: VAL + "-v2"}
     body = _body(harness, _form(use_latest=True))
-    # Compute's image resize needs fixed revisions: the body names no size to resize to.
-    assert body["image_resize_max_edge"] is None
+    # Compute's image resize reads use_latest, and resizes only fixed revisions.
+    assert body["use_latest"] is True
 
     assert harness.run_job(body)[-1]["event"] == "done"
     assert ultralytics.yolo[0]["train"]["tables"] == {"train": TRAIN + "-v2", "val": VAL + "-v2"}
@@ -399,23 +420,24 @@ def test_use_latest_runs_on_the_newest_revisions_and_records_them(
     assert (form["train_table_url"], form["val_table_url"], form["use_latest"]) == (TRAIN + "-v2", VAL + "-v2", False)
 
 
-def test_a_latest_revision_that_cannot_be_found_trains_on_the_given_tables(
-    harness: PluginHarness, ultralytics: Ultralytics
-) -> None:
+def test_a_latest_revision_that_cannot_be_found_is_refused(harness: PluginHarness, ultralytics: Ultralytics) -> None:
     ultralytics.latest = {TRAIN: TRAIN + "-v2", VAL: FileNotFoundError("No revisions of val")}
     events = harness.run_job(_body(harness, _form(use_latest=True)))
 
-    assert events[-1]["event"] == "done"
-    assert "Warning: could not resolve .latest(): No revisions of val" in [e["message"] for e in _of(events, "log")]
-    # The train table's newest revision was found before the validation table's failed, and is used.
-    assert ultralytics.yolo[0]["train"]["tables"] == {"train": TRAIN + "-v2", "val": VAL}
+    assert events[-1] == {
+        "event": "error",
+        "message": "val_table_url: Its latest revision can't be found: turn off Use the latest table revision, "
+        "or choose another table",
+        "job_id": "job-1",
+    }
+    assert ultralytics.yolo == []
 
 
-def test_a_0_2_7_body_trains_as_its_saved_config_says(harness: PluginHarness, ultralytics: Ultralytics) -> None:
-    # YOLO 0.2.7's page saved the config first.
+def test_a_0_2_7_preset_trains_as_it_says(harness: PluginHarness, ultralytics: Ultralytics) -> None:
+    # YOLO 0.2.7's page saved the preset; today's page applies it and posts it, with its id, to /configuration.
     saved = harness.post("/projects", json_body=OLD_FORM).json()
     assert saved["id"] == OLD_ID
-    events = harness.run_job(OLD_BODY)
+    events = harness.run_job(_body(harness, OLD_FORM))
 
     assert events[-1] == {"event": "done", "status": "completed", "job_id": "job-1"}
     (made,) = ultralytics.yolo
@@ -436,27 +458,47 @@ def test_a_0_2_7_body_trains_as_its_saved_config_says(harness: PluginHarness, ul
         "exist_ok": True,
         "val": False,
     }
-    # Training names its run; a body with no project root leaves the run under the worker's own.
+    # Training names its run.
     assert settings.pop("run_name")
-    named = {key: value for key, value in SETTINGS.items() if key not in ("run_name", "root_url")}
-    assert settings == {**named, **TRAIN_SETTINGS}
+    assert settings == {**{key: value for key, value in SETTINGS.items() if key != "run_name"}, **TRAIN_SETTINGS}
     assert _progress(events) == [(50.0, "Epoch 1/1"), (100.0, "Epoch 1/1"), (100.0, "Epoch 1/1"), (100.0, "Done")]
 
-    # The run keeps the form as typed, without the alias overrides; the saved config gets its last run.
+    # The run keeps the request it ran, without the alias overrides; the preset gets its last run.
     form = ultralytics.run.parameters["3LC/form"]
-    assert form["params"] == {key: value for key, value in OLD_PARAMS.items() if key != "_alias_overrides"}
-    assert (form["model_name"], form["run_name"], form["val_table_url"]) == ("yolov8", "", "")
+    assert (form["model_family"], form["model_size"], form["run"], form["val_table_url"]) == (
+        "yolov5u",
+        "small",
+        "",
+        "",
+    )
+    assert "_alias_overrides" not in form
     (listed,) = harness.get("/projects").json()
     assert listed["last_run"]
 
 
-def test_a_body_whose_config_is_gone_or_missing_is_refused(harness: PluginHarness, ultralytics: Ultralytics) -> None:
-    assert harness.run_job({"project_id": "gone"})[-1] == {
+def test_a_0_2_7_body_is_refused(harness: PluginHarness, ultralytics: Ultralytics) -> None:
+    # Only 0.2.7's page sent it, and that page goes with the update: a job queued across it is refused.
+    assert harness.run_job(OLD_BODY)[-1] == {
         "event": "error",
-        "message": "Project not found",
+        "message": "train_table_url: Field required\n"
+        "project_id: Extra inputs are not permitted\n"
+        "project_config: Extra inputs are not permitted",
         "job_id": "job-1",
     }
-    assert harness.run_job({"project_name": "Pets"})[-1]["message"] == "project_config is required"
+    assert ultralytics.yolo == []
+
+
+def test_a_body_without_a_train_table_or_with_one_that_is_gone_is_refused(
+    harness: PluginHarness, ultralytics: Ultralytics
+) -> None:
+    assert harness.run_job({"project_name": "Pets"})[-1] == {
+        "event": "error",
+        "message": "train_table_url: Field required",
+        "job_id": "job-1",
+    }
+    assert harness.run_job({**BODY, "train_table_url": TRAIN + "-gone"})[-1]["message"] == (
+        "train_table_url: The table can't be opened: choose a table that exists"
+    )
     assert ultralytics.yolo == []
 
 
@@ -475,14 +517,31 @@ def test_a_worker_whose_model_did_not_load_says_why(ultralytics: Ultralytics, mo
         )
 
 
-def test_a_failure_in_training_ends_the_job_with_its_exception_after_the_run_was_published(
-    harness: PluginHarness, ultralytics: Ultralytics
+@pytest.mark.parametrize(
+    ("failure", "sentence"),
+    [
+        (
+            RuntimeError("DataLoader worker exited unexpectedly"),
+            "Training failed: try again, and see the Compute Service's log if it fails again",
+        ),
+        (
+            RuntimeError("CUDA out of memory"),
+            "Training ran out of memory: lower Batch Size or Image Size, or choose a smaller model size",
+        ),
+    ],
+)
+def test_a_failure_in_training_ends_the_job_with_a_sentence_after_the_run_was_published(
+    harness: PluginHarness, ultralytics: Ultralytics, failure: Exception, sentence: str
 ) -> None:
-    ultralytics.failure = RuntimeError("CUDA out of memory")
+    ultralytics.failure = failure
     events = harness.run_job(_body(harness, PAGE_FORM))
 
-    assert events[-1] == {"event": "error", "message": "RuntimeError: CUDA out of memory", "job_id": "job-1"}
+    assert events[-1] == {"event": "error", "message": sentence, "job_id": "job-1"}
     assert [event["run_url"] for event in _of(events, "result")] == [RUN]
+    assert _outputs(events)["summary"] == {
+        "message": "Training failed before its first epoch ended.",
+        "details": {**DETAILS, "epochs": "0 of 2"},
+    }
     assert "3LC/form" not in ultralytics.run.parameters
     assert "ultralytics_output_dir" in ultralytics.run.parameters
 
@@ -492,7 +551,9 @@ def _stopped(harness: PluginHarness, ultralytics: Ultralytics, body: dict[str, A
     events: list[dict[str, Any]] = []
     cancel = threading.Event()
     ultralytics.between_batches = cancel.set
-    harness.plugin.run_job(JobContext("job-1", body, tmp_path, sink=events.append, cancel_event=cancel))
+    ctx = JobContext("job-1", body, tmp_path, sink=events.append, cancel_event=cancel)
+    ctx.request = validate_request(YoloRequest, body)
+    harness.plugin.run_job(ctx)
     return events
 
 
@@ -515,6 +576,7 @@ def test_a_stopped_training_stops_collecting_and_marks_its_run_cancelled(
     assert (settings.image_embeddings_dim, settings.instance_embeddings_dim) == (0, 0)
     assert ultralytics.run.status == "cancelled"
     assert "3LC/form" not in ultralytics.run.parameters
+    assert _outputs(events)["summary"]["message"] == "Training stopped before its first epoch ended."
 
 
 def test_a_stopped_collection_marks_its_run_cancelled(
@@ -528,3 +590,4 @@ def test_a_stopped_collection_marks_its_run_cancelled(
     assert _custom(events, "job_status")[-1]["status"] == "cancelled"
     assert ultralytics.run.status == "cancelled"
     assert "3LC/form" not in ultralytics.run.parameters
+    assert _outputs(events)["summary"]["message"] == "Collection stopped; the run keeps what it collected."

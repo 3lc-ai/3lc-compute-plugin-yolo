@@ -13,16 +13,17 @@ touch the ProjectStore and the ``tlc`` SDK, which block.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from litestar import Response, get, post
 from litestar.exceptions import ValidationException
 from litestar.params import FromPath
-from pydantic import ValidationError
+from tlc_plugin_sdk.request import RequestProblems, validate_request
 
-from tlc_plugin_yolo.configuration import Configuration, prepare
 from tlc_plugin_yolo.models import MODEL_REGISTRY
-from tlc_plugin_yolo.project_store import TrainingProject
+from tlc_plugin_yolo.project_store import TrainingProject, form_values
+from tlc_plugin_yolo.request import YoloRequest
 from tlc_plugin_yolo.runtime import get_store
 from tlc_plugin_yolo.task_detection import detect_task
 
@@ -30,46 +31,21 @@ if TYPE_CHECKING:
     from litestar.handlers import BaseRouteHandler
 
 
-def _project_to_dict(p: TrainingProject) -> dict[str, Any]:
-    """Serialise a TrainingProject for JSON responses."""
-    return {
-        "id": p.id,
-        "name": p.name,
-        "run_name": p.run_name,
-        "project_name": p.project_name,
-        "model_name": p.model_name,
-        "task_type": p.task_type,
-        "train_table_url": p.train_table_url,
-        "val_table_url": p.val_table_url,
-        "use_latest": p.use_latest,
-        "mode": p.mode,
-        "params": p.params,
-        "created": p.created,
-        "last_run": p.last_run,
-    }
-
-
 def get_route_handlers() -> list[BaseRouteHandler]:
     """Build YOLO's custom route handlers (fresh per call, for per-app registration)."""
 
     @post("/configuration", status_code=200, sync_to_thread=True)
     def configure(data: dict[str, Any]) -> dict[str, Any]:
-        """Validate and freeze a run without starting, copying or saving anything."""
+        """The run body for today's page's form: the request, with the project and run name the host reads too.
+
+        Nothing is opened or started: the check and the job plan the run.
+        """
         try:
-            config = Configuration.model_validate(data)
-            if not config.task_type:
-                detected = detect_task(config.train_table_url)
-                if detected.get("error"):
-                    raise ValidationException(detail="Cannot read the training table on the selected worker")
-                config.task_type = detected["task"]
-                config.project_name = config.project_name or detected.get("project_name", "")
-            return {"params": prepare(config)}
-        except ValidationError as exc:
-            issue = exc.errors(include_input=False)[0]
-            field = ".".join(str(part) for part in issue["loc"])
-            raise ValidationException(detail=f"{field}: {issue['msg']}" if field else issue["msg"]) from exc
-        except ValueError as exc:
-            raise ValidationException(detail=str(exc)) from exc
+            request = validate_request(YoloRequest, form_values(data))
+        except RequestProblems as problems:
+            raise ValidationException(detail=str(problems)) from None
+        body = request.model_dump(mode="json")
+        return {"params": {**body, "project_name": request.project, "run_name": request.run}}
 
     @get("/models", sync_to_thread=True)
     def list_models() -> list[dict[str, Any]]:
@@ -105,41 +81,15 @@ def get_route_handlers() -> list[BaseRouteHandler]:
     def list_projects() -> list[dict[str, Any]]:
         store = get_store()
         # A GET listing tolerates an uninitialised store (empty list).
-        return [_project_to_dict(p) for p in store.list_projects()] if store else []
+        return [asdict(p) for p in store.list_projects()] if store else []
 
     @post("/projects", status_code=200, sync_to_thread=True)
     def save_project(data: dict[str, Any]) -> Response[dict[str, Any]]:
         store = get_store()
         if not store:
             return Response({"error": "YOLO not initialized"})
-        project = store.save_project(
-            TrainingProject(
-                id=data.get("id", ""),
-                name=data.get("name", "Untitled"),
-                run_name=data.get("run_name", ""),
-                project_name=data.get("project_name", ""),
-                model_name=data.get("model_name", ""),
-                task_type=data.get("task_type", ""),
-                train_table_url=data.get("train_table_url", ""),
-                val_table_url=data.get("val_table_url", ""),
-                use_latest=data.get("use_latest", False),
-                mode=data.get("mode", "train"),
-                params=data.get("params", {}),
-                created=data.get("created", ""),
-                last_run=data.get("last_run"),
-            )
-        )
+        project = store.save_project(TrainingProject.from_dict({"name": "Untitled", **data}))
         return Response({"id": project.id, "created": project.created})
-
-    @get("/projects/{project_id:str}", sync_to_thread=True)
-    def get_project(project_id: FromPath[str]) -> Response[dict[str, Any]]:
-        store = get_store()
-        if not store:
-            return Response({"error": "YOLO not initialized"})
-        existing = store.get_project(project_id)
-        if not existing:
-            return Response({"error": "Not found"}, status_code=404)
-        return Response(_project_to_dict(existing))
 
     @post("/projects/{project_id:str}/delete", status_code=200, sync_to_thread=True)
     def delete_project(project_id: FromPath[str]) -> Response[dict[str, Any]]:
@@ -158,6 +108,5 @@ def get_route_handlers() -> list[BaseRouteHandler]:
         detect_task_route,
         list_projects,
         save_project,
-        get_project,
         delete_project,
     ]

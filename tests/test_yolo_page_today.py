@@ -16,6 +16,7 @@ from tlc_plugin_sdk.harness import PluginHarness
 from tlc_plugin_sdk.page_harness import PluginPage, open_page
 
 from tlc_plugin_yolo import routes
+from tlc_plugin_yolo.request import YoloRequest
 
 START = "Start Ultralytics YOLO Training"
 # The model's settings as the page draws them, before a person edits one: numbers as typed, checkboxes as booleans.
@@ -48,37 +49,6 @@ DRAWN = {
     "copy_model_to_run": True,
     "workers": 8,
 }
-# The same settings in the body /configuration answers, which Start sends to /run.
-STARTED = {
-    "pretrained_model_url": "",
-    "copy_model_to_run": True,
-    "workers": 8,
-    "model": "yolov8n.pt",
-    "epochs": 50,
-    "batch": 16,
-    "imgsz": 640,
-    "lr0": 0.01,
-    "lrf": 0.01,
-    "optimizer": "auto",
-    "patience": 50,
-    "device": "",
-    "extra_args": "",
-    "image_embeddings_dim": "2",
-    "image_embeddings_reducer": "umap",
-    "conf_thres": 0.1,
-    "max_det": 300,
-    "collect_loss": False,
-    "sampling_weights": False,
-    "exclude_zero_weight_training": False,
-    "exclude_zero_weight_collection": False,
-    "collection_disable": False,
-    "collection_val_only": False,
-    "collection_epoch_start": "",
-    "collection_epoch_interval": 1,
-    "instance_embeddings_dim": 2,
-    "instance_embeddings_reducer": "umap",
-    "ground_truth_instance_embeddings": True,
-}
 SHOWN = """() => ({
   task: document.getElementById('tr-task-badge').textContent,
   detail: document.getElementById('tr-task-detail').textContent,
@@ -96,7 +66,7 @@ INSTANCE_FIELDS = ["instance_embeddings_dim", "instance_embeddings_reducer", "gr
 
 @pytest.fixture
 def page(ultralytics: Ultralytics, monkeypatch: pytest.MonkeyPatch) -> Any:
-    # /detect-task and /configuration ask the plugin's detection, which reads the table's labels.
+    # /detect-task asks the plugin's detection, which reads the table's labels.
     monkeypatch.setattr(routes, "detect_task", ultralytics.detect_task)
     with PluginHarness.from_manifest(PLUGIN_DIR) as harness, open_page(harness) as opened:
         opened.frame.wait_for_function("() => document.getElementById('tr-model-select').value === 'yolov8'")
@@ -118,6 +88,12 @@ def _choose(page: PluginPage, url: str, task: str) -> None:
           && document.querySelectorAll('[data-param-id=model] option').length === 10""",
         arg=task,
     )
+
+
+def _request(**values: Any) -> dict[str, Any]:
+    """The body Start sends: the request with these values, and the project and run name the host reads too."""
+    request = YoloRequest(train_table_url=TRAIN, project="Pets", **values)
+    return {**request.model_dump(mode="json"), "project_name": "Pets", "run_name": request.run}
 
 
 def _start(page: PluginPage) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -185,12 +161,7 @@ def test_start_posts_the_form_to_configuration_and_starts_its_answer(page: Plugi
     }
     # Collect hides the train-only fields, and still sends them.
     assert configured == {**form, "params": DRAWN}
-    assert started == {
-        "project_config": {**form, "params": STARTED},
-        "project_id": "",
-        "project_name": "Pets",
-        "image_resize_max_edge": 640,
-    }
+    assert started == _request(val_table_url=VAL, run="first", mode=mode)
 
 
 def test_a_pretrained_path_rides_in_the_settings(page: PluginPage) -> None:
@@ -199,4 +170,4 @@ def test_a_pretrained_path_rides_in_the_settings(page: PluginPage) -> None:
 
     configured, started = _start(page)
     assert configured["params"] == {**DRAWN, "pretrained_model_url": "/models/pets/best.pt"}
-    assert started["project_config"]["params"] == {**STARTED, "pretrained_model_url": "/models/pets/best.pt"}
+    assert started == _request(pretrained_model_url="/models/pets/best.pt")

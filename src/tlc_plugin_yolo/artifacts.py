@@ -4,12 +4,15 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 import socket
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 def new_output_dir() -> Path:
@@ -53,5 +56,6 @@ def record_output_dir(run: Any, output_dir: Path, on_status: Callable[[str], Non
         return
     try:
         run.set_parameters({"ultralytics_output_dir": str(output_dir), "ultralytics_output_host": socket.gethostname()})
-    except Exception as exc:
-        on_status(f"Warning: could not record training output location in Run: {exc}")
+    except Exception:
+        logger.warning("Could not record %s on the run", output_dir, exc_info=True)
+        on_status("Where Ultralytics wrote could not be recorded on the run")

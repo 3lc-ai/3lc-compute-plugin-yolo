@@ -2,28 +2,39 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A YOLO job's plan: its tables, its task, its checkpoint and its project, decided before anything runs.
 
-The check and the job plan the same way (:func:`plan_training`); the check answers with the plan's facts.
+The check and the job plan the same way (:func:`plan_training`); the check answers with the plan's facts, and the
+job makes what the plan says (:meth:`Plan.make`), reporting through its context as the trainer goes.
 """
 
 from __future__ import annotations
 
 import logging
+import math
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from tlc_plugin_sdk.request import RequestProblems
-from tlc_plugin_sdk.shared.tables import open_table
+from tlc_plugin_sdk.shared.tables import open_table, table_label
+from tlc_plugin_sdk.shared.url_utils import name_of, stem_of
 
 from tlc_plugin_yolo.models import load_trainer
-from tlc_plugin_yolo.request import TASKS, YoloRequest, checkpoint_name
+from tlc_plugin_yolo.request import FIELD_MODES, TASKS, YoloRequest, YoloRun, checkpoint_name
 
 if TYPE_CHECKING:
+    from tlc_plugin_sdk.job_context import JobContext
+
     from tlc_plugin_yolo.models.yolo import YOLOModel
 
 logger = logging.getLogger(__name__)
 
 #: A task without instances (classification) collects no instance embeddings.
 NO_INSTANCES = {"instance_embeddings_dim": 0, "ground_truth_instance_embeddings": False}
+#: What a failed job asks a person to do, and one that ran out of memory.
+TRY_AGAIN = "try again, and see the Compute Service's log if it fails again"
+SMALLER = "lower Batch Size or Image Size, or choose a smaller model size"
+#: The decimals a metric card shows.
+METRIC_DECIMALS = 4
 
 
 @dataclass
@@ -57,6 +68,86 @@ class Plan:
         if self.project:
             facts["project"] = self.project
         return facts
+
+    @property
+    def doing(self) -> str:
+        """What the job does, as its sentences start."""
+        return "Collection" if self.request.mode == "collect" else "Training"
+
+    def make(self, ctx: JobContext) -> None:
+        """Train or collect as planned, reporting through ``ctx`` as the trainer goes.
+
+        The run is the job's result and its ``run`` output as soon as the integration makes it. A failure says what
+        the run kept, then fails the job with a sentence; a stop marks the run cancelled and says what it kept. A job
+        that ends records on the run the request it ran (``3LC/form``), with the tables' resolved revisions.
+        """
+        report = _Report(ctx)
+        ctx.emit("job_status", {"job_id": ctx.job_id, "status": "running", "message": f"{self.doing} started"})
+        work = self.trainer.collect if self.request.mode == "collect" else self.trainer.train
+        try:
+            outcome = work(self, ctx.project_root_url, report.callbacks)
+        except Exception as error:
+            logger.exception("%s failed", self.doing)
+            if report.run is not None:
+                ctx.output("summary", self.summary(report, failed=True))
+            if "out of memory" in str(error).lower():
+                ctx.fail(f"{self.doing} ran out of memory: {SMALLER}")
+            ctx.fail(f"{self.doing} failed: {TRY_AGAIN}")
+        report.found(outcome.run)
+        if ctx.cancelled:
+            if report.run is not None:
+                try:
+                    report.run.set_status_cancelled()
+                except Exception:
+                    logger.warning("Could not mark the stopped run cancelled", exc_info=True)
+                ctx.output("summary", self.summary(report, stopped=True))
+            ctx.emit("job_status", {"job_id": ctx.job_id, "status": "cancelled", "message": "Job stopped by user"})
+            return
+        ctx.progress(percent=100.0, label="Done")
+        if report.run is not None:
+            try:
+                report.run.set_parameters({"3LC/form": self.form()})
+            except Exception:
+                logger.warning("Could not record the request on the run", exc_info=True)
+            url = str(report.run.url)
+            ctx.output("run", YoloRun(url=url, name=name_of(url), metrics=outcome.metrics))
+        ctx.output("summary", self.summary(report))
+
+    def form(self) -> dict[str, Any]:
+        """The request the job ran, as the run records it: the fields its mode uses, on the tables' revisions."""
+        unused = {name for name, modes in FIELD_MODES.items() if self.request.mode not in modes}
+        form = self.request.model_dump(mode="json", exclude={"config_id", *unused})
+        form["train_table_url"] = str(self.train.url)
+        form["val_table_url"] = str(self.val.url) if self.val is not None else ""
+        form["use_latest"] = False
+        return form
+
+    def summary(self, report: _Report, *, stopped: bool = False, failed: bool = False) -> dict[str, Any]:
+        """The job's summary: what it trained or collected, or how far it got before a stop or a failure."""
+        epochs, total = report.epochs, self.request.epochs
+        model, table = stem_of(self.checkpoint), table_label(str(self.train.url))
+        details: dict[str, Any] = {}
+        if report.run is not None:
+            details["run"] = name_of(str(report.run.url))
+        if self.request.mode == "collect":
+            if stopped or failed:
+                message = f"Collection {'failed' if failed else 'stopped'}; the run keeps what it collected."
+            else:
+                on = f"{table} and {table_label(str(self.val.url))}" if self.val is not None else table
+                message = f"Collected 3LC metrics with {model} on {on}."
+        else:
+            details["epochs"] = f"{epochs} of {total}"
+            ended = "failed" if failed else "stopped"
+            if (stopped or failed) and epochs:
+                message = f"Training {ended} after epoch {epochs} of {total}; the run keeps what it collected."
+            elif stopped or failed:
+                message = f"Training {ended} before its first epoch ended."
+            else:
+                length = (
+                    f"{epochs} epoch{'' if epochs == 1 else 's'}" if epochs == total else f"{epochs} of {total} epochs"
+                )
+                message = f"Trained {model} on {table} for {length}."
+        return {"message": message, "details": {**details, **self.facts()}}
 
 
 def labels_task(table: Any) -> str:
@@ -129,3 +220,86 @@ def _project(request: YoloRequest, host_project: str, train: Any) -> str:
         msg = f"This job may write only to the project {host_project}: leave project empty, or give {host_project}"
         raise RequestProblems.one(msg, "project")
     return host_project or request.project or str(getattr(train, "project_name", "") or "")
+
+
+class _Report:
+    """What the trainer tells the job, reported through ``ctx`` as it comes: the run, progress, metrics and lines.
+
+    The page of today draws its own panel from the ``epoch_progress`` and ``job_status`` events; the job list draws
+    progress, timing and metric cards.
+    """
+
+    def __init__(self, ctx: JobContext) -> None:
+        self.ctx = ctx
+        self.run: Any = None
+        self.epochs = 0  #: The epochs ended so far.
+        self._metrics: dict[str, Any] = {}
+        self._started = self._epoch_started = time.monotonic()
+        self._epoch_times: list[float] = []
+        self.callbacks = {
+            "on_run": self.found,
+            "on_status": self.status,
+            "on_epoch": self.epoch,
+            "is_cancelled": lambda: ctx.cancelled,
+        }
+
+    def found(self, run: Any) -> None:
+        """The integration's run: the job's result and its ``run`` output, the first time it is seen."""
+        if run is None or (self.run is not None and str(self.run.url) == str(run.url)):
+            return
+        self.run = run
+        url = str(run.url)
+        self.ctx.result(url)
+        self.ctx.output("run", YoloRun(url=url, name=name_of(url)))
+
+    def status(self, message: str) -> None:
+        self.ctx.log(message)
+        self.ctx.emit("job_status", {"job_id": self.ctx.job_id, "status": "running", "message": message})
+
+    def epoch(self, epoch: int, total: int, metrics: dict[str, Any]) -> None:
+        """A batch (its metrics carry a ``phase``) or an epoch's end, with the epoch's metrics."""
+        self._metrics.update(metrics)
+        merged = dict(self._metrics)
+        if "phase" not in metrics:
+            now = time.monotonic()
+            self._epoch_times.append(now - self._epoch_started)
+            self._epoch_started = now
+            self.epochs = epoch
+            for name, value in metrics.items():
+                if isinstance(value, float) and math.isfinite(value):
+                    self.ctx.metric(name.removeprefix("metrics/"), round(value, METRIC_DECIMALS))
+        timing = self._timing(epoch, total)
+        self.ctx.emit(
+            "epoch_progress",
+            {"job_id": self.ctx.job_id, "epoch": epoch, "total_epochs": total, "metrics": merged, "timing": timing},
+        )
+        batch, batches = merged.get("batch", 0), merged.get("total_batches", 0)
+        if merged.get("phase") == "collect":
+            percent = max(0.0, min(100.0, batch / batches * 100)) if batches else 0.0
+            label = f"Collecting batch {batch}/{batches}" if batch and batches else "Collecting..."
+            steps = {
+                "elapsed_s": timing.get("elapsed_s"),
+                "eta_s": timing.get("eta_s"),
+                "avg_step_s": timing.get("avg_epoch_s"),
+                "step_label": "epoch",
+            }
+            self.ctx.progress(percent=round(percent, 1), label=label, timing=steps)
+            return
+        from tlc_plugin_sdk.shared.generic_job import epoch_progress
+
+        progress = {"epoch": epoch, "total_epochs": total, "batch_frac": batch / batches if batches else 0.0}
+        generic = epoch_progress({**progress, "timing": timing}, step_label="epoch")
+        if generic:
+            self.ctx.progress(
+                percent=float(generic.get("percent", 0)),
+                label=str(generic.get("label", "")),
+                timing=generic.get("timing"),
+            )
+
+    def _timing(self, epoch: int, total: int) -> dict[str, Any]:
+        timing: dict[str, Any] = {"elapsed_s": round(time.monotonic() - self._started, 1)}
+        if self._epoch_times:
+            average = sum(self._epoch_times) / len(self._epoch_times)
+            timing["avg_epoch_s"] = round(average, 1)
+            timing["eta_s"] = round(average * (total - epoch), 1) if total > epoch else 0
+        return timing

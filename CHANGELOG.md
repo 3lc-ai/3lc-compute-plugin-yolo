@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A run body is the job's request.** The body names its fields at the top level
+  (`train_table_url`, `mode`, `model_family`, `model_size`, `task`, `epochs`, …) and any other key
+  is refused; the check before a run answers the task, the checkpoint, the tables' rows and the
+  project. A job queued with an earlier version's body fails with the refusal: start it again. The run records
+  the request it ran as `3LC/form`, on the tables' resolved revisions; the job reports the run as
+  `run`, each epoch's validation metrics, and a summary, and a failed job says what to do instead of
+  the exception's text. A latest table revision that can't be found is refused before the run,
+  instead of training on the revision given. Image Size goes up to 8192, and Extra Arguments refuses
+  `imgsz=`: the size has its own field.
 - The `[yolo]` extra requires `3lc-ultralytics>=0.5.4` (was `>=0.5.1`).
 - Accepts plugin SDK 0.6 (`3lc-compute-plugin-sdk<0.7.0`), so the plugin's workers get SDK 0.6's
   worker: a job's outcome survives a controller that disconnects or restarts mid-run.
@@ -47,8 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   this browser.
 - **Opened from a table**, the table replaces the preset's tables (a validation table it does not
   cover is cleared) and stays while the page is open, also when another preset is picked.
-- The run body's `project_config` carries the preset's `id` and `name` only while the form is
-  unchanged from it, so the job card can name it. Requires SDK 0.5.5.
+- The run body carries the preset's id as `config_id` only while the form is unchanged from it, and a
+  run that ends records it as the preset's last use. Requires SDK 0.5.5.
 
 #### Actions that cannot run yet
 

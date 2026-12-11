@@ -94,10 +94,10 @@ class Ultralytics:
     failure: BaseException | None = None
 
     def open_table(self, url: str) -> Table:
-        if url not in self.tables and url not in self.latest.values():
+        if url not in self.tables:
             message = f"No table at {url}"
             raise FileNotFoundError(message)
-        return Table(url, "Pets", self.latest.get(url, url), self.tables.get(url, ""))
+        return Table(url, "Pets", self.latest.get(url, url), self.tables[url])
 
     def detect_task(self, url: str) -> dict[str, Any]:
         """``/detect-task``'s answer for a table that opens, as the plugin's detection gives it."""

@@ -1,15 +1,51 @@
 # Copyright 2026 3LC Inc.
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Persist training projects as JSON files."""
+"""Persist training projects as JSON files, and read a saved or posted form as the request's fields."""
 
 from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from tlc_plugin_yolo.request import CHECKPOINTS, YoloRequest
+
+#: What a form names that the request doesn't: the page's one model, the detected task, the preset's name and times.
+NOT_FIELDS = frozenset({"model_name", "task_type", "name", "created", "last_run"})
+#: The form's names of the request's fields.
+RENAMED = {"run_name": "run", "project_name": "project", "id": "config_id"}
+
+
+def form_values(form: Mapping[str, Any]) -> dict[str, Any]:
+    """A form of today's page or of YOLO 0.2.7's, saved or posted, as the request's fields; never validated.
+
+    The parameters come out of ``params``; the checkpoint becomes its family and size, and its task when the form's
+    was unknown, and no checkpoint (``""``) the defaults; an empty value of a field that isn't text is left out, for
+    the field's default. Keys of the host's (``_alias_overrides``) are dropped; anything else passes through for the
+    model to refuse.
+    """
+    params = form.get("params")
+    values: dict[str, Any] = {}
+    for key, value in {**form, **(params if isinstance(params, Mapping) else {})}.items():
+        if key in NOT_FIELDS or key.startswith("_") or (key == "params" and isinstance(value, Mapping)):
+            continue
+        name = RENAMED.get(key, key)
+        model_field = YoloRequest.model_fields.get(name)
+        if value == "" and model_field is not None and not isinstance(model_field.default, str):
+            continue
+        values[name] = value
+    model = values.get("model")
+    if isinstance(model, str) and (not model or model in CHECKPOINTS):
+        del values["model"]
+        if model:
+            values["model_family"], values["model_size"], task = CHECKPOINTS[model]
+            if form.get("task_type") == "unknown":
+                values["task"] = task
+    return values
 
 
 @dataclass
@@ -29,6 +65,11 @@ class TrainingProject:
     params: dict[str, Any] = field(default_factory=dict)
     created: str = ""
     last_run: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> TrainingProject:
+        """A project from its JSON: keys it doesn't have are ignored, and missing ones take their defaults."""
+        return cls(**{key: value for key, value in data.items() if key in cls.__dataclass_fields__})
 
 
 class ProjectStore:
@@ -51,9 +92,7 @@ class ProjectStore:
             try:
                 with open(f) as fh:
                     data = json.load(fh)
-                projects.append(
-                    TrainingProject(**{k: v for k, v in data.items() if k in TrainingProject.__dataclass_fields__})
-                )
+                projects.append(TrainingProject.from_dict(data))
             except (json.JSONDecodeError, OSError, TypeError):
                 pass
         projects.sort(key=lambda p: p.created or "", reverse=True)
@@ -67,7 +106,7 @@ class ProjectStore:
         try:
             with open(path) as f:
                 data = json.load(f)
-            return TrainingProject(**{k: v for k, v in data.items() if k in TrainingProject.__dataclass_fields__})
+            return TrainingProject.from_dict(data)
         except (json.JSONDecodeError, OSError, TypeError):
             return None
 

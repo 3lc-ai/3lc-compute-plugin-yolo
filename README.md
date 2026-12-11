@@ -6,10 +6,9 @@ live metrics, SocketIO progress, and experiment tracking.
 
 ## YOLO settings and MCP
 
-The Hub form and MCP tools both submit settings to the plugin's `POST /configuration` endpoint.
-Edit the field definitions in `src/tlc_plugin_yolo/fields.py` or validation in `configuration.py`.
-After a schema change, run `python scripts/mcp_manifest.py` in the plugin environment.
-The configuration tests check that the packaged MCP declaration matches the schema.
+A job runs with one request model, `YoloRequest` in `src/tlc_plugin_yolo/request.py`. The Hub form
+and the MCP tool submit settings to the plugin's `POST /configuration` endpoint, which answers the
+run body.
 
 ## Licensing
 

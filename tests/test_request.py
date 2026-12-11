@@ -15,6 +15,7 @@ import pytest
 from conftest import PLUGIN_DIR, TRAIN
 from tlc_plugin_sdk.request import RequestProblems, validate_request
 
+from tlc_plugin_yolo.fields import model_fields
 from tlc_plugin_yolo.request import (
     CHECKPOINTS,
     FIELD_MODES,
@@ -173,6 +174,26 @@ def test_the_pinned_asset_names_are_those_of_the_locked_ultralytics() -> None:
     lock = tomllib.loads((PLUGIN_DIR.parents[1] / "uv.lock").read_text(encoding="utf-8"))
     (locked,) = [package["version"] for package in lock["package"] if package["name"] == "ultralytics"]
     assert locked == PINNED_ULTRALYTICS, "copy GITHUB_ASSETS_NAMES' three families from the locked Ultralytics"
+
+
+def test_the_fields_of_today_s_page_are_the_request_s() -> None:
+    fields = YoloRequest.model_json_schema()["properties"]
+    for drawn in model_fields():
+        name = drawn["id"]
+        if name == "model":
+            assert {option["value"] for option in drawn["options"]} <= set(CHECKPOINTS)
+            assert drawn["default"] == checkpoint_name("yolov8", "nano", "detection")
+            continue
+        field = fields[name]
+        default = field.get("default")
+        assert str(drawn["default"]) == ("" if default is None else str(default)), name
+        bounds = field.get("anyOf", [field])[0]
+        if drawn["type"] == "select" and "enum" in field:
+            assert [str(option["value"]) for option in drawn["options"]] == [str(v) for v in field["enum"]], name
+        elif drawn["type"] == "select":
+            assert all(bounds["minimum"] <= int(option["value"]) <= bounds["maximum"] for option in drawn["options"])
+        if drawn["type"] == "number":
+            assert (drawn["min"], drawn["max"]) == (bounds["minimum"], bounds["maximum"]), name
 
 
 def test_the_tool_describes_each_mode_and_names_its_output() -> None:

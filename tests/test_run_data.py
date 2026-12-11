@@ -7,16 +7,19 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
+from tlc_plugin_yolo.request import YoloRequest
+
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "tlc_plugin_yolo"
 
 
-def test_manifest_declares_the_run_body_data_inputs() -> None:
+def test_the_manifests_run_body_keys_are_the_requests_fields() -> None:
     runtime = tomllib.loads((PACKAGE / "plugin.toml").read_text(encoding="utf-8"))["runtime"]
-    assert runtime["data_inputs"] == [
-        "project_config.train_table_url",
-        "project_config.val_table_url",
-        "project_config.params.pretrained_model_url",
-    ]
+    fields = YoloRequest.model_fields
+    assert runtime["data_inputs"] == ["train_table_url", "val_table_url", "pretrained_model_url"]
+    assert all(fields[key].annotation is str for key in runtime["data_inputs"])
+    # Compute resizes copied images to the size field's value when it is an integer, and only for fixed revisions.
+    assert fields[runtime["image_resize_size_field"]].annotation is int
+    assert fields[runtime["image_resize_requires_fixed_tables_field"]].annotation is bool
     assert "data_outputs" not in runtime
     # Required copying is independent of optional resizing, including on the local host.
     assert runtime["requires_local_table_data"] is True

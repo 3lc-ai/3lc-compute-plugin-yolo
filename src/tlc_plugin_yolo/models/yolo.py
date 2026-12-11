@@ -1,430 +1,308 @@
 # Copyright 2026 3LC Inc.
 # SPDX-License-Identifier: AGPL-3.0-only
-"""YOLO model via 3lc-ultralytics package."""
+"""Train or collect with Ultralytics YOLO through 3LC's integration, as a job's plan says."""
 
 from __future__ import annotations
 
 import contextlib
+import logging
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import tlc
-from tlc_plugin_sdk.shared.url_utils import normalize_url
+from tlc_plugin_sdk.shared.url_utils import name_of, normalize_url
 from tlc_ultralytics import YOLO
 from tlc_ultralytics.settings import Settings
 
 from tlc_plugin_yolo.artifacts import cached_model, new_output_dir, record_output_dir
-from tlc_plugin_yolo.configuration import extra_arguments
-from tlc_plugin_yolo.fields import MODEL_NAME, TASKS, model_fields
+from tlc_plugin_yolo.fields import MODEL_NAME, model_fields
 from tlc_plugin_yolo.models import register_model
-from tlc_plugin_yolo.models.base import BaseTrainingModel, unsupported_param_ids
+from tlc_plugin_yolo.request import TASKS, ULTRALYTICS_TASKS
+
+if TYPE_CHECKING:
+    from tlc_plugin_yolo.plan import Plan
+
+logger = logging.getLogger(__name__)
 
 
-def _set_root_url(settings_kwargs: dict[str, Any], params: dict[str, Any]) -> None:
-    """Route the run (and any tables it creates) to the job's project root, as ``Settings.root_url``.
+@dataclass
+class Outcome:
+    """What a training or a collection made: its run, once the integration made one, and the final metrics."""
 
-    A job that carries no root leaves the field unset, and the run lands under the worker's configured root.
-    """
-    root = str(params.get("_project_root_url", "") or "").strip()
-    if root:
-        settings_kwargs["root_url"] = root
+    run: Any = None
+    metrics: dict[str, float] = field(default_factory=dict)
 
 
-def _report_run(callbacks: dict[str, Any], run: Any) -> None:
-    """Let the host publish the actual run identity as soon as the integration creates it."""
-    on_run = callbacks.get("on_run")
-    if on_run and run is not None:
-        on_run(str(run.url))
+def _settings(plan: Plan, root_url: str, run_name: str) -> dict[str, Any]:
+    """The integration's 3LC settings for both modes: where the run goes, and what it collects."""
+    request = plan.request
+    settings: dict[str, Any] = {
+        "image_embeddings_dim": request.image_embeddings_dim,
+        "image_embeddings_reducer": request.image_embeddings_reducer,
+        "conf_thres": request.conf_thres,
+        "max_det": request.max_det,
+        "collect_loss": request.collect_loss,
+        "sampling_weights": request.sampling_weights,
+        "exclude_zero_weight_collection": request.exclude_zero_weight_collection,
+        "instance_embeddings_dim": request.instance_embeddings_dim,
+        "instance_embeddings_reducer": request.instance_embeddings_reducer,
+        "ground_truth_instance_embeddings": request.ground_truth_instance_embeddings,
+    }
+    # Unset, the integration takes the train table's project, makes a name, and writes under the worker's root.
+    for key, value in {"project_name": plan.project, "run_name": run_name, "root_url": root_url}.items():
+        if value:
+            settings[key] = value
+    return settings
 
 
-def _metric_settings(params: dict[str, Any], project_name: str | None, run_name: str | None) -> dict[str, Any]:
-    """Build the 3LC collection settings for either training or standalone collection."""
-    settings_kwargs: dict[str, Any] = {}
-    if project_name:
-        settings_kwargs["project_name"] = project_name
-    if run_name:
-        settings_kwargs["run_name"] = run_name
+def _checkpoint(plan: Plan, on_status: Any) -> str:
+    """The checkpoint file YOLO loads: the pretrained one, resolved when it is on this machine, or the named one."""
+    pretrained = normalize_url(plan.request.pretrained_model_url)
+    if not pretrained:
+        return cached_model(plan.named)
+    on_status(f"Loading pretrained model from: {pretrained}")
+    try:
+        resolved = str(tlc.Url(pretrained).to_absolute())
+    except Exception:
+        return pretrained
+    if Path(resolved).exists():
+        on_status(f"Resolved model path: {resolved}")
+        return resolved
+    on_status(f"Pretrained path not found locally, using as-is: {pretrained}")
+    return pretrained
 
-    settings_kwargs["image_embeddings_dim"] = int(params.get("image_embeddings_dim", 0))
-    settings_kwargs["image_embeddings_reducer"] = params.get("image_embeddings_reducer", "umap")
-    settings_kwargs["conf_thres"] = float(params.get("conf_thres", 0.1))
-    settings_kwargs["max_det"] = int(params.get("max_det", 300))
-    settings_kwargs["collect_loss"] = _to_bool(params.get("collect_loss", False))
-    settings_kwargs["sampling_weights"] = _to_bool(params.get("sampling_weights", False))
-    settings_kwargs["exclude_zero_weight_collection"] = _to_bool(params.get("exclude_zero_weight_collection", False))
-    settings_kwargs["instance_embeddings_dim"] = int(params.get("instance_embeddings_dim", 0))
-    settings_kwargs["instance_embeddings_reducer"] = params.get("instance_embeddings_reducer", "umap")
-    settings_kwargs["ground_truth_instance_embeddings"] = _to_bool(
-        params.get("ground_truth_instance_embeddings", False)
+
+def _model(plan: Plan, on_status: Any) -> Any:
+    """YOLO on the plan's checkpoint, for its task; with none, Ultralytics takes the checkpoint's own."""
+    checkpoint = _checkpoint(plan, on_status)
+    on_status(f"Loading YOLO model: {checkpoint}")
+    return YOLO(checkpoint, task=ULTRALYTICS_TASKS.get(plan.task))
+
+
+def _keep_weights(plan: Plan, model: Any, run: Any, on_status: Any) -> None:
+    """Record the best weights on the run, copied into its folder when the request asks."""
+    trainer = getattr(model, "trainer", None)
+    best = Path(str(trainer.best)) if trainer is not None and hasattr(trainer, "best") else None
+    if best is not None and not best.exists() and hasattr(trainer, "save_dir"):
+        best = Path(str(trainer.save_dir)) / "weights" / "best.pt"
+    if best is None or not best.exists() or run is None:
+        return
+    from tlc_plugin_sdk.shared.model_storage import save_model_to_run, store_model_info_in_run
+
+    path = str(best)
+    if plan.request.copy_model_to_run:
+        try:
+            path = save_model_to_run(
+                run_url=str(run.url), model_data=None, filename=best.name, source_file=best, on_status=on_status
+            )
+        except Exception:
+            logger.warning("Could not copy %s into the run's folder", best, exc_info=True)
+            on_status("The best weights could not be copied into the run's folder; the run names where they are")
+    source = normalize_url(plan.request.pretrained_model_url)
+    store_model_info_in_run(
+        run=run, model_name=plan.named or name_of(source), model_path=path, source_url=source, on_status=on_status
     )
-    if settings_kwargs["instance_embeddings_dim"] == 0:
-        settings_kwargs["ground_truth_instance_embeddings"] = False
-
-    _set_root_url(settings_kwargs, params)
-    return settings_kwargs
 
 
-def _drop_unsupported(
-    fields: list[dict[str, Any]], params: dict[str, Any], task_type: str, on_status: Any
-) -> dict[str, Any]:
-    """Return ``params`` without the values whose field does not support ``task_type``.
-
-    The fragment already hides those fields, so this only fires for a config saved
-    before the field was tagged or a run body posted straight to the API — but it is
-    what keeps such a body from reaching a Settings combination the integration
-    rejects. A dropped key falls back to the disabled default its caller reads it with.
-    """
-    dropped = [pid for pid in unsupported_param_ids(fields, task_type) if pid in params]
-    if not dropped:
-        return params
-    on_status(f"Ignoring settings unsupported for the {task_type} task: {', '.join(dropped)}")
-    return {k: v for k, v in params.items() if k not in dropped}
-
-
-class YOLOModel(BaseTrainingModel):
-    """YOLO training model integration."""
+class YOLOModel:
+    """The YOLO trainer: ``train`` and ``collect`` run a plan through 3LC's Ultralytics integration."""
 
     name = MODEL_NAME
     display_name = "YOLO"
     supported_tasks: ClassVar[list[str]] = list(TASKS)
 
     def get_params(self) -> list[dict[str, Any]]:
+        """The fields today's page draws."""
         return model_fields()
 
-    def train(self, tables: dict[str, Any], params: dict[str, Any], callbacks: dict[str, Any]) -> dict[str, Any]:
-        """Run YOLO training with 3LC integration."""
-        on_epoch = callbacks.get("on_epoch", lambda *a: None)
-        on_status = callbacks.get("on_status", lambda m: None)
-        is_cancelled = callbacks.get("is_cancelled", lambda: False)
+    def train(self, plan: Plan, root_url: str, callbacks: dict[str, Any]) -> Outcome:
+        """Fine-tune the plan's checkpoint on its tables, collecting 3LC metrics into a new run.
 
-        params = _drop_unsupported(self.get_params(), params, params.get("_task_type", ""), on_status)
+        Without a validation table Ultralytics is handed the train table as one and told not to validate.
 
-        # ── YOLO args ──
-        model_name = params.get("model", "yolov8n.pt")
-        epochs = int(params.get("epochs", 50))
-        batch = int(params.get("batch", 16))
-        imgsz = int(params.get("imgsz", 640))
-        lr0 = float(params.get("lr0", 0.01))
-        lrf = float(params.get("lrf", 0.01))
-        optimizer = params.get("optimizer", "auto")
-        patience = int(params.get("patience", 50))
-        workers = int(params.get("workers", 8))
-        device = params.get("device", "").strip() or None
+        Args:
+            plan: What to train.
+            root_url: The project root the run goes under; ``""`` for the worker's own.
+            callbacks: ``on_run(run)`` as the integration starts, with its run or ``None``; ``on_status(message)``,
+                ``on_epoch(epoch, epochs, metrics)`` and ``is_cancelled()``.
 
-        # ── Extra YOLO args (key=value pairs) ──
-        extra_kwargs = extra_arguments(params.get("extra_args", ""))
-        if extra_kwargs:
-            on_status(f"Extra YOLO args: {extra_kwargs}")
+        Returns:
+            The run and the final metrics; a stopped training returns what it made.
 
-        # ── Resolve task ──
-        task_type = params.get("_task_type", "")
-        yolo_task = TASKS.get(task_type)
-
-        # ── 3LC Settings ──
-        project_name = params.get("_project_name", "").strip() or None
-        run_name = params.get("_run_name", "").strip() or None
-
-        # Auto-generate run name if not provided
-        if not run_name:
+        """
+        on_epoch, on_status, is_cancelled = callbacks["on_epoch"], callbacks["on_status"], callbacks["is_cancelled"]
+        request = plan.request
+        epochs = request.epochs
+        extra = dict(request.extra_args)
+        if extra:
+            on_status(f"Extra YOLO args: {extra}")
+        if request.run:
+            run_name = request.run
+        else:
             from tlc_plugin_sdk.shared.naming import generate_name
 
             run_name = generate_name()
-
         on_status(f"Run name: {run_name}")
-
-        settings_kwargs = _metric_settings(params, project_name, run_name)
-        settings_kwargs["exclude_zero_weight_training"] = _to_bool(params.get("exclude_zero_weight_training", False))
-        settings_kwargs["collection_val_only"] = _to_bool(params.get("collection_val_only", False))
-        settings_kwargs["collection_disable"] = _to_bool(params.get("collection_disable", False))
-        settings_kwargs["collection_epoch_interval"] = int(params.get("collection_epoch_interval", 1))
-        epoch_start = params.get("collection_epoch_start", "")
-        if epoch_start is not None and str(epoch_start).strip():
-            settings_kwargs["collection_epoch_start"] = int(epoch_start)
-
+        settings_kwargs = {
+            **_settings(plan, root_url, run_name),
+            "exclude_zero_weight_training": request.exclude_zero_weight_training,
+            "collection_val_only": request.collection_val_only,
+            "collection_disable": request.collection_disable,
+            "collection_epoch_interval": request.collection_epoch_interval,
+        }
+        if request.collection_epoch_start is not None:
+            settings_kwargs["collection_epoch_start"] = request.collection_epoch_start
         settings = Settings(**settings_kwargs)
         on_status(f"3LC Settings: {settings_kwargs}")
-
-        # Load 3LC tables before the model: YOLO() may download weights, and a table that does not
-        # open should fail the run at once rather than after that download.
-        on_status("Loading training table...")
-        train_table = tlc.Table.from_url(tables["train"])
-        val_table = None
-        skip_val = False
-        if tables.get("val"):
-            on_status("Loading validation table...")
-            val_table = tlc.Table.from_url(tables["val"])
-        else:
+        skip_val = plan.val is None
+        if skip_val:
             on_status("No validation table — training without validation (val=False).")
-            skip_val = True
-            val_table = train_table  # tlc_ultralytics requires val key, but val=False skips it
-
-        data: dict[str, Any] = {"train": train_table, "val": val_table}
-
-        # Use pretrained model URL if provided (fine-tuning from existing checkpoint).
-        # normalize_url expands a user-typed ``~`` (protocol URLs and alias tokens pass
-        # through untouched); without it a tilde path reaches YOLO() literally.
-        pretrained_url = normalize_url(params.get("pretrained_model_url", "").strip())
-        source_model_name = model_name  # Remember the base model for metadata
-        if pretrained_url:
-            on_status(f"Loading pretrained model from: {pretrained_url}")
-            try:
-                resolved_path = str(tlc.Url(pretrained_url).to_absolute())
-                if Path(resolved_path).exists():
-                    model_name = resolved_path
-                    on_status(f"Resolved model path: {model_name}")
-                else:
-                    on_status(f"Pretrained path not found locally, using as-is: {pretrained_url}")
-                    model_name = pretrained_url
-            except Exception:
-                model_name = pretrained_url
-        copy_model_to_run = _to_bool(params.get("copy_model_to_run", True))
 
         output_dir = new_output_dir()
-        output_overrides = {"project", "name", "save_dir"}.intersection(extra_kwargs)
+        output_overrides = {"project", "name", "save_dir"}.intersection(extra)
         planned_output = Path(
-            extra_kwargs.get(
-                "save_dir",
-                Path(str(extra_kwargs.get("project", output_dir.parent)))
-                / str(extra_kwargs.get("name", output_dir.name)),
+            str(
+                extra.get(
+                    "save_dir",
+                    Path(str(extra.get("project", output_dir.parent))) / str(extra.get("name", output_dir.name)),
+                )
             )
         )
         on_status(f"Planned Ultralytics output folder on this worker: {planned_output.resolve()}")
-        if not pretrained_url:
-            model_name = cached_model(model_name)
-        on_status(f"Loading YOLO model: {model_name}")
-        model = YOLO(model_name, task=yolo_task)
+        model = _model(plan, on_status)
 
-        # Epoch and batch callbacks for progress tracking and cancellation
-        _state: dict[str, Any] = {"epoch": 0, "stop_logged": False, "tlc_run": None}
+        state: dict[str, Any] = {"epoch": 0, "stop_logged": False, "run": None}
 
-        def _on_train_start(trainer: Any) -> None:
-            # Capture the 3LC run reference as soon as training starts
+        def on_train_start(trainer: Any) -> None:
             if hasattr(trainer, "_run"):
-                _state["tlc_run"] = trainer._run
-                _report_run(callbacks, trainer._run)
+                state["run"] = trainer._run
+                callbacks["on_run"](trainer._run)
                 record_output_dir(trainer._run, Path(trainer.save_dir), on_status)
 
-        def _on_train_epoch_end(trainer: Any) -> None:
+        def on_train_epoch_end(trainer: Any) -> None:
             if is_cancelled():
                 trainer.stop = True
                 return
-            _state["epoch"] += 1
+            state["epoch"] += 1
 
-        def _on_train_batch_end(trainer: Any) -> None:
+        def on_train_batch_end(trainer: Any) -> None:
             if is_cancelled():
                 trainer.stop = True
-                if not _state["stop_logged"]:
-                    _state["stop_logged"] = True
+                if not state["stop_logged"]:
+                    state["stop_logged"] = True
                     on_status("Stop requested — aborting after current batch...")
                 return
-            batch_i = trainer.batch_i if hasattr(trainer, "batch_i") else 0
-            nb = trainer.nb if hasattr(trainer, "nb") else 0
-            epoch = _state["epoch"] + 1
+            batch_i = getattr(trainer, "batch_i", 0)
+            nb = getattr(trainer, "nb", 0)
             batch_frac = (batch_i + 1) / nb if nb > 0 else 0
             metrics = {"phase": "train", "batch": batch_i + 1, "total_batches": nb, "batch_frac": batch_frac}
-            on_epoch(epoch, epochs, metrics)
+            on_epoch(state["epoch"] + 1, epochs, metrics)
 
-        def _on_fit_epoch_end(trainer: Any) -> None:
+        def on_fit_epoch_end(trainer: Any) -> None:
             if is_cancelled():
                 trainer.stop = True
-                # Disable 3LC collection before final_eval runs (no callback between
-                # loop exit and final_eval, so this is the last chance).
+                # Ultralytics' final evaluation follows the loop with no callback between: collect nothing in it.
                 if hasattr(trainer, "_settings"):
                     trainer._settings.collection_disable = True
                     trainer._settings.image_embeddings_dim = 0
                     trainer._settings.instance_embeddings_dim = 0
                 return
-            # Report metrics — use val metrics if available, else training loss
             metrics: dict[str, float] = {}
-            if not skip_val and hasattr(trainer, "metrics") and trainer.metrics:
-                for k, v in trainer.metrics.items():
+            if not skip_val and getattr(trainer, "metrics", None):
+                for key, value in trainer.metrics.items():
                     with contextlib.suppress(TypeError, ValueError):
-                        metrics[k] = float(v)
-            # When val=False, report training losses instead of zero-filled val metrics
-            if skip_val and hasattr(trainer, "loss_items") and trainer.loss_items is not None:
+                        metrics[key] = float(value)
+            # Without validation the losses are all there is to report.
+            if skip_val and getattr(trainer, "loss_items", None) is not None:
                 loss_names = ["box_loss", "cls_loss", "dfl_loss", "seg_loss"]
-                try:
-                    items = (
-                        trainer.loss_items.cpu().tolist()
-                        if hasattr(trainer.loss_items, "cpu")
-                        else list(trainer.loss_items)
-                    )
-                    for i, val in enumerate(items):
+                with contextlib.suppress(Exception):
+                    items = trainer.loss_items
+                    values = items.cpu().tolist() if hasattr(items, "cpu") else list(items)
+                    for i, value in enumerate(values):
                         name = loss_names[i] if i < len(loss_names) else f"loss_{i}"
-                        metrics[f"train/{name}"] = float(val)
-                except Exception:
-                    pass
-            on_epoch(_state["epoch"], epochs, metrics)
+                        metrics[f"train/{name}"] = float(value)
+            on_epoch(state["epoch"], epochs, metrics)
 
-        model.add_callback("on_train_start", _on_train_start)
-        model.add_callback("on_train_epoch_end", _on_train_epoch_end)
-        model.add_callback("on_train_batch_end", _on_train_batch_end)
-        model.add_callback("on_fit_epoch_end", _on_fit_epoch_end)
+        model.add_callback("on_train_start", on_train_start)
+        model.add_callback("on_train_epoch_end", on_train_epoch_end)
+        model.add_callback("on_train_batch_end", on_train_batch_end)
+        model.add_callback("on_fit_epoch_end", on_fit_epoch_end)
 
+        train_kwargs: dict[str, Any] = {
+            "tables": {"train": plan.train, "val": plan.train if skip_val else plan.val},
+            "epochs": epochs,
+            "batch": request.batch,
+            "imgsz": request.imgsz,
+            "lr0": request.lr0,
+            "lrf": request.lrf,
+            "optimizer": request.optimizer,
+            "patience": request.patience,
+            "workers": request.workers,
+            "device": request.device or None,
+            "settings": settings,
+            "project": str(output_dir.parent),
+            "name": output_dir.name,
+            **extra,
+        }
+        if not output_overrides:
+            train_kwargs.setdefault("exist_ok", True)
+        if skip_val:
+            train_kwargs["val"] = False
         try:
             on_status("Starting YOLO training...")
-            train_kwargs: dict[str, Any] = {
-                "tables": data,
-                "epochs": epochs,
-                "batch": batch,
-                "imgsz": imgsz,
-                "lr0": lr0,
-                "lrf": lrf,
-                "optimizer": optimizer,
-                "patience": patience,
-                "workers": workers,
-                "device": device,
-                "settings": settings,
-                "project": str(output_dir.parent),
-                "name": output_dir.name,
-                **extra_kwargs,
-            }
-            if not output_overrides:
-                train_kwargs.setdefault("exist_ok", True)
-            if skip_val:
-                train_kwargs["val"] = False
             results = model.train(**train_kwargs)
-
-            run_url = None
-            tlc_run = _state.get("tlc_run")
-            if tlc_run and hasattr(tlc_run, "url"):
-                run_url = str(tlc_run.url)
-            elif hasattr(model, "tlc_run") and hasattr(model.tlc_run, "url"):
-                run_url = str(model.tlc_run.url)
-                tlc_run = model.tlc_run
-
-            final_metrics: dict[str, float] = {}
-            if results and hasattr(results, "results_dict"):
-                for k, v in results.results_dict.items():
-                    with contextlib.suppress(TypeError, ValueError):
-                        final_metrics[k] = float(v)
-
-            # ── Save model info to Run ──
-            best_model_src = None
-
-            # Find best.pt from ultralytics trainer
-            if hasattr(model, "trainer") and hasattr(model.trainer, "best"):
-                best_model_src = Path(str(model.trainer.best))
-                if not best_model_src.exists() and hasattr(model.trainer, "save_dir"):
-                    fallback = Path(str(model.trainer.save_dir)) / "weights" / "best.pt"
-                    if fallback.exists():
-                        best_model_src = fallback
-
-            if best_model_src and best_model_src.exists() and tlc_run and run_url:
-                from tlc_plugin_sdk.shared.model_storage import save_model_to_run, store_model_info_in_run
-
-                if copy_model_to_run:
-                    try:
-                        model_path = save_model_to_run(
-                            run_url=run_url,
-                            model_data=None,
-                            filename=best_model_src.name,
-                            source_file=best_model_src,
-                            on_status=on_status,
-                        )
-                    except Exception as e:
-                        on_status(f"Warning: could not copy model to run folder: {e}")
-                        model_path = str(best_model_src)
-                else:
-                    model_path = str(best_model_src)
-
-                store_model_info_in_run(
-                    run=tlc_run,
-                    model_name=source_model_name,
-                    model_path=model_path,
-                    source_url=pretrained_url,
-                    on_status=on_status,
-                )
-
-            return {"run_url": run_url, "tlc_run": tlc_run, "final_metrics": final_metrics}
-
+            run = state["run"] or getattr(model, "tlc_run", None)
+            metrics: dict[str, float] = {}
+            for key, value in getattr(results, "results_dict", {}).items():
+                with contextlib.suppress(TypeError, ValueError):
+                    metrics[key] = float(value)
+            _keep_weights(plan, model, run, on_status)
+            return Outcome(run, metrics)
         except (Exception, KeyboardInterrupt):
             if is_cancelled():
-                on_status(f"Training stopped after epoch {_state['epoch']}/{epochs}")
-                run_url = None
-                tlc_run = _state.get("tlc_run")
-                if tlc_run and hasattr(tlc_run, "url"):
-                    run_url = str(tlc_run.url)
-                return {"run_url": run_url, "tlc_run": tlc_run, "final_metrics": {}}
+                on_status(f"Training stopped after epoch {state['epoch']}/{epochs}")
+                return Outcome(state["run"])
             raise
         finally:
             trainer = getattr(model, "trainer", None)
             actual_output = getattr(trainer, "save_dir", None)
-            run = _state["tlc_run"] or getattr(trainer, "_run", None)
             if actual_output is not None:
-                record_output_dir(run, Path(actual_output), on_status)
+                record_output_dir(state["run"] or getattr(trainer, "_run", None), Path(actual_output), on_status)
 
-    def collect(self, tables: dict[str, Any], params: dict[str, Any], callbacks: dict[str, Any]) -> dict[str, Any]:
-        """Run metrics collection only (no training)."""
-        on_status = callbacks.get("on_status", lambda m: None)
-        on_epoch = callbacks.get("on_epoch", lambda *a: None)
-        is_cancelled = callbacks.get("is_cancelled", lambda: False)
+    def collect(self, plan: Plan, root_url: str, callbacks: dict[str, Any]) -> Outcome:
+        """Run the plan's checkpoint once over its tables, collecting 3LC metrics into a new run.
 
-        params = _drop_unsupported(self.get_params(), params, params.get("_task_type", ""), on_status)
+        Args:
+            plan: What to collect with.
+            root_url: The project root the run goes under; ``""`` for the worker's own.
+            callbacks: As :meth:`train` takes them.
 
-        model_name = params.get("model", "yolov8n.pt")
-        batch = int(params.get("batch", 16))
-        imgsz = int(params.get("imgsz", 640))
-        device = params.get("device", "").strip() or None
+        Returns:
+            The run; a stopped collection returns what it made.
 
-        task_type = params.get("_task_type", "")
-        yolo_task = TASKS.get(task_type)
-
-        project_name = params.get("_project_name", "").strip() or None
-        run_name = params.get("_run_name", "").strip() or None
-
-        settings_kwargs = _metric_settings(params, project_name, run_name)
+        """
+        on_epoch, on_status, is_cancelled = callbacks["on_epoch"], callbacks["on_status"], callbacks["is_cancelled"]
+        request = plan.request
+        settings_kwargs = _settings(plan, root_url, request.run)
         settings = Settings(**settings_kwargs)
         on_status(f"3LC Settings: {settings_kwargs}")
 
-        # Clear any leftover active run from a previous job
-        try:
+        # The integration collects into the active run when there is one: start from none.
+        with contextlib.suppress(Exception):
             if tlc.active_run() is not None:
                 tlc.close()
-        except Exception:
-            pass
 
-        # Load the tables before the model (YOLO() may download weights): see train().
-        on_status("Loading training table...")
-        train_table = tlc.Table.from_url(tables["train"])
-        val_table = None
-        skip_val = False
-        if tables.get("val"):
-            on_status("Loading validation table...")
-            val_table = tlc.Table.from_url(tables["val"])
-        else:
+        tables = {"train": plan.train}
+        if plan.val is None:
             on_status("No validation table — collecting on train set only.")
-            skip_val = True
-
-        # Use pretrained model URL if provided; normalize_url expands a user-typed ``~``, as in train().
-        pretrained_url = normalize_url(params.get("pretrained_model_url", "").strip())
-        if pretrained_url:
-            on_status(f"Loading model from: {pretrained_url}")
-            try:
-                resolved_path = str(tlc.Url(pretrained_url).to_absolute())
-                if Path(resolved_path).exists():
-                    model_name = resolved_path
-                else:
-                    model_name = pretrained_url
-            except Exception:
-                model_name = pretrained_url
-
+        else:
+            tables["val"] = plan.val
         output_dir = new_output_dir()
         on_status(f"Ultralytics outputs on this worker: {output_dir}")
-        if not pretrained_url:
-            model_name = cached_model(model_name)
-        on_status(f"Loading YOLO model: {model_name}")
-        model = YOLO(model_name, task=yolo_task)
+        model = _model(plan, on_status)
 
-        data: dict[str, Any]
-        if skip_val:
-            # Only collect on train — don't duplicate by passing train as val
-            data = {"train": train_table}
-        else:
-            data = {"train": train_table, "val": val_table}
-
-        # Progress callback for embedding reduction phases
-        def _reduction_progress(phase: str, current: int, total: int) -> None:
+        def reduction_progress(phase: str, current: int, total: int) -> None:
             if phase == "fit":
                 if current == 0 and total > 0:
                     on_status(f"Fitting instance embedding reducer on {total} vectors...")
@@ -436,88 +314,62 @@ class YOLOModel(BaseTrainingModel):
                     on_epoch(
                         0,
                         1,
-                        {
-                            "phase": "collect",
-                            "batch": current,
-                            "total_batches": total,
-                            "batch_frac": current / total,
-                        },
+                        {"phase": "collect", "batch": current, "total_batches": total, "batch_frac": current / total},
                     )
             elif phase == "image_embeddings":
                 on_status("Reducing image embeddings (server-side)...")
             elif phase == "image_embeddings_done":
                 on_status("Image embeddings reduced.")
 
-        _collect_state: dict[str, Any] = {"split": "", "nb": 0}
+        state: dict[str, int] = {"nb": 0}
 
-        def _on_val_start(validator: Any) -> None:
-            _report_run(callbacks, getattr(validator, "_run", None))
+        def on_val_start(validator: Any) -> None:
+            callbacks["on_run"](getattr(validator, "_run", None))
             split = getattr(validator, "_current_split", None) or ""
-            _collect_state["split"] = split
-            dl = getattr(validator, "dataloader", None)
-            nb = len(dl) if dl is not None else 0
-            _collect_state["nb"] = nb
-            on_status(f"Collecting {split} split ({nb} batches)...")
+            dataloader = getattr(validator, "dataloader", None)
+            state["nb"] = len(dataloader) if dataloader is not None else 0
+            on_status(f"Collecting {split} split ({state['nb']} batches)...")
 
-        def _on_val_batch_end_collect(validator: Any) -> None:
+        def on_val_batch_end(validator: Any) -> None:
             if is_cancelled():
                 msg = "Collection cancelled by user"
                 raise KeyboardInterrupt(msg)
             batch_i = getattr(validator, "batch_i", None)
             if batch_i is None:
                 return
-            nb = _collect_state.get("nb", 0) or 0
+            nb = state["nb"]
             batch_frac = (batch_i + 1) / nb if nb > 0 else 0
-            on_epoch(
-                0,
-                1,
-                {
-                    "phase": "collect",
-                    "batch": batch_i + 1,
-                    "total_batches": nb,
-                    "batch_frac": batch_frac,
-                },
-            )
+            on_epoch(0, 1, {"phase": "collect", "batch": batch_i + 1, "total_batches": nb, "batch_frac": batch_frac})
 
-        model.add_callback("on_val_start", _on_val_start)
-        model.add_callback("on_val_batch_end", _on_val_batch_end_collect)
+        model.add_callback("on_val_start", on_val_start)
+        model.add_callback("on_val_batch_end", on_val_batch_end)
 
         try:
             on_status("Collecting metrics...")
             model.collect(
-                tables=data,
+                tables=tables,
                 settings=settings,
-                batch=batch,
-                imgsz=imgsz,
-                device=device,
-                progress_callback=_reduction_progress,
+                batch=request.batch,
+                imgsz=request.imgsz,
+                device=request.device or None,
+                progress_callback=reduction_progress,
                 project=str(output_dir.parent),
                 name=output_dir.name,
                 exist_ok=True,
             )
-
         except (KeyboardInterrupt, Exception):
             if not is_cancelled():
                 raise
             on_status("Collection stopped by user")
         finally:
             # Some integration versions keep the collection on tlc.active_run() only.
-            # This worker clears the previous active run before collecting.
             run = getattr(model, "tlc_run", None)
             if run is None:
                 with contextlib.suppress(Exception):
                     run = tlc.active_run()
             if run is not None:
                 record_output_dir(run, output_dir, on_status)
-        return {"run_url": str(run.url) if run is not None else None, "tlc_run": run, "final_metrics": {}}
+        return Outcome(run)
 
 
-def _to_bool(val: Any) -> bool:
-    """Convert param value to bool (handles string 'true'/'false' from form)."""
-    if isinstance(val, bool):
-        return val
-    return str(val).lower() in ("true", "1", "yes")
-
-
-# Auto-register on import
 register_model(YOLOModel())

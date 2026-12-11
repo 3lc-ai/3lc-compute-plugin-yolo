@@ -19,8 +19,6 @@ def _mock_table_reader(monkeypatch, *, fail: Exception | None = None, modality: 
         return SimpleNamespace(project_name="test project")
 
     tlc.Table = SimpleNamespace(from_url=from_url)
-    sdk = ModuleType("tlc_plugin_sdk")
-    shared = ModuleType("tlc_plugin_sdk.shared")
     modality_module = ModuleType("tlc_plugin_sdk.shared.modality")
     modality_module.detect_modality_from_table = lambda _table: SimpleNamespace(modality=modality)
     context_module = ModuleType("tlc_plugin_sdk.shared.table_context")
@@ -31,8 +29,6 @@ def _mock_table_reader(monkeypatch, *, fail: Exception | None = None, modality: 
     }
     monkeypatch.setitem(sys.modules, "tlc_plugin_sdk.shared.table_context", context_module)
     monkeypatch.setitem(sys.modules, "tlc", tlc)
-    monkeypatch.setitem(sys.modules, "tlc_plugin_sdk", sdk)
-    monkeypatch.setitem(sys.modules, "tlc_plugin_sdk.shared", shared)
     monkeypatch.setitem(sys.modules, "tlc_plugin_sdk.shared.modality", modality_module)
 
 

@@ -1,24 +1,17 @@
 # Copyright 2026 3LC Inc.
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Training parameter definitions shared by the Hub form, training and MCP."""
+"""The fields today's page draws, as ``/models/{name}/params`` serves them; a test ties them to the request model."""
 
 from typing import Any
 
-TASKS = {"detection": "detect", "segmentation": "segment", "classification": "classify", "pose": "pose", "obb": "obb"}
-INSTANCE_TASKS = [task for task in TASKS if task != "classification"]
-CHECKPOINT_SUFFIXES = {
-    "detection": "",
-    "segmentation": "-seg",
-    "classification": "-cls",
-    "pose": "-pose",
-    "obb": "-obb",
-}
-CHECKPOINT_SIZES = {"n": "nano", "s": "small", "m": "medium", "l": "large", "x": "extra-large"}
+from tlc_plugin_yolo.request import INSTANCE_TASKS, SIZE_LETTERS, TASK_SUFFIXES, TASKS, checkpoint_name
+
+#: The page's one model, which its form names.
 MODEL_NAME = "yolov8"
-PCA_MAX_DIM = 512
 
 
 def model_fields() -> list[dict[str, Any]]:
+    tasks = [task for task in TASKS if task in INSTANCE_TASKS]
     return [
         # ── YOLO Settings ──
         {
@@ -28,13 +21,13 @@ def model_fields() -> list[dict[str, Any]]:
             "default": "yolov8n.pt",
             "options": [
                 {
-                    "value": f"{family}{size}{suffix}.pt",
-                    "label": f"{family_label}{size}{suffix} ({size_label})",
+                    "value": checkpoint_name(family, size, task),
+                    "label": f"{family_label}{letter}{TASK_SUFFIXES[task]} ({size})",
                     "task": task,
                 }
-                for task, suffix in CHECKPOINT_SUFFIXES.items()
+                for task in TASKS
                 for family, family_label in (("yolov8", "YOLOv8"), ("yolo11", "YOLO11"))
-                for size, size_label in CHECKPOINT_SIZES.items()
+                for size, letter in SIZE_LETTERS.items()
             ],
             "help": "Pre-trained model checkpoint.",
             "group": "YOLO Settings",
@@ -65,7 +58,7 @@ def model_fields() -> list[dict[str, Any]]:
             "type": "number",
             "default": 640,
             "min": 32,
-            "max": 1280,
+            "max": 8192,
             "step": 32,
             "group": "YOLO Settings",
         },
@@ -260,7 +253,7 @@ def model_fields() -> list[dict[str, Any]]:
             ],
             "help": "Per-instance embedding dimensionality (per bounding box).",
             "group": "3LC Settings",
-            "tasks": INSTANCE_TASKS,
+            "tasks": tasks,
         },
         {
             "id": "instance_embeddings_reducer",
@@ -274,7 +267,7 @@ def model_fields() -> list[dict[str, Any]]:
             ],
             "help": "Reduction algorithm for per-instance embeddings. PCA allows arbitrary output dimensions.",
             "group": "3LC Settings",
-            "tasks": INSTANCE_TASKS,
+            "tasks": tasks,
         },
         {
             "id": "ground_truth_instance_embeddings",
@@ -283,6 +276,6 @@ def model_fields() -> list[dict[str, Any]]:
             "default": True,
             "help": "Collect instance embeddings for ground-truth annotations.",
             "group": "3LC Settings",
-            "tasks": INSTANCE_TASKS,
+            "tasks": tasks,
         },
     ]

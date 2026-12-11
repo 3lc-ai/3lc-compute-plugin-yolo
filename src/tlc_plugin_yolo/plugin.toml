@@ -35,18 +35,14 @@ requires_gpu = true
 # Ultralytics opens images from disk; cloud aliases must be staged on any execution target.
 requires_local_table_data = true
 job_configuration_path = "/configuration"
-# The shared job configuration computes the effective size, including an imgsz override in extra_args.
-image_resize_size_field = "image_resize_max_edge"
-image_resize_requires_fixed_tables_field = "project_config.use_latest"
+# Compute resizes copied images to the model's input size, and only for fixed table revisions.
+image_resize_size_field = "imgsz"
+image_resize_requires_fixed_tables_field = "use_latest"
 training = true
-# Dotted keys into the run body naming the data a run reads, so the Hub can ask where that data
-# is for the chosen machine before the run starts. The tables bring their own aliases; the
-# pretrained checkpoint is a file or URL the host may rewrite to a copy for this run only.
-data_inputs = [
-    "project_config.train_table_url",
-    "project_config.val_table_url",
-    "project_config.params.pretrained_model_url",
-]
+# Keys of the run body naming the data a run reads, so the Hub can ask where that data is for the
+# chosen machine before the run starts. The tables bring their own aliases; the pretrained
+# checkpoint is a file or URL the host may rewrite to a copy for this run only.
+data_inputs = ["train_table_url", "val_table_url", "pretrained_model_url"]
 
 [mcp]
 tools = "mcp-tools.json"
