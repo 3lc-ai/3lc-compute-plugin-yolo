@@ -4,11 +4,12 @@ The **Ultralytics YOLO training** plugin for the [3LC compute service](https://g
 fine-tune [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) models on your data with
 live metrics, SocketIO progress, and experiment tracking.
 
-## YOLO settings and MCP
+## The request and the MCP tool
 
-A job runs with one request model, `YoloRequest` in `src/tlc_plugin_yolo/request.py`. The Hub form
-and the MCP tool submit settings to the plugin's `POST /configuration` endpoint, which answers the
-run body.
+A job runs with one request model, `YoloRequest` in `src/tlc_plugin_yolo/request.py`: the run body,
+the check before a run and the Assistant's tool `train_yolo` take its fields. After changing it, write
+the tool file again with `python -m tlc_plugin_sdk.mcp src/tlc_plugin_yolo`; a test fails while the
+file is stale.
 
 ## Licensing
 

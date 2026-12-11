@@ -225,8 +225,8 @@ def _project(request: YoloRequest, host_project: str, train: Any) -> str:
 class _Report:
     """What the trainer tells the job, reported through ``ctx`` as it comes: the run, progress, metrics and lines.
 
-    The page of today draws its own panel from the ``epoch_progress`` and ``job_status`` events; the job list draws
-    progress, timing and metric cards.
+    The page draws its own panel from the ``epoch_progress`` and ``job_status`` events, which carry the job's id
+    because the host relays only an event's payload; the job list draws progress, timing and metric cards.
     """
 
     def __init__(self, ctx: JobContext) -> None:

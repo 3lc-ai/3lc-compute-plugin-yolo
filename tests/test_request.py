@@ -13,6 +13,7 @@ from typing import Any, get_args
 
 import pytest
 from conftest import PLUGIN_DIR, TRAIN
+from tlc_plugin_sdk.mcp import stale_tools
 from tlc_plugin_sdk.request import RequestProblems, validate_request
 
 from tlc_plugin_yolo.fields import model_fields
@@ -194,6 +195,10 @@ def test_the_fields_of_today_s_page_are_the_request_s() -> None:
             assert all(bounds["minimum"] <= int(option["value"]) <= bounds["maximum"] for option in drawn["options"])
         if drawn["type"] == "number":
             assert (drawn["min"], drawn["max"]) == (bounds["minimum"], bounds["maximum"]), name
+
+
+def test_the_tool_file_is_the_request_model_s() -> None:
+    assert stale_tools(PLUGIN_DIR) is None
 
 
 def test_the_tool_describes_each_mode_and_names_its_output() -> None:

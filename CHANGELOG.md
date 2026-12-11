@@ -24,10 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **A run body is the job's request.** The body names its fields at the top level
-  (`train_table_url`, `mode`, `model_family`, `model_size`, `task`, `epochs`, …) and any other key
-  is refused; the check before a run answers the task, the checkpoint, the tables' rows and the
-  project. A job queued with an earlier version's body fails with the refusal: start it again. The run records
+- **A run body is the job's request, and the Assistant has a tool for it.** The body names its
+  fields at the top level (`train_table_url`, `mode`, `model_family`, `model_size`, `task`, `epochs`,
+  …) and any other key is refused; the check before a run answers the task, the checkpoint, the
+  tables' rows and the project. The Assistant's tool `train_yolo` is written from the same model. A
+  job queued with an earlier version's body fails with the refusal: start it again. The run records
   the request it ran as `3LC/form`, on the tables' resolved revisions; the job reports the run as
   `run`, each epoch's validation metrics, and a summary, and a failed job says what to do instead of
   the exception's text. A latest table revision that can't be found is refused before the run,

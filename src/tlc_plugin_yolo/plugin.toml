@@ -34,7 +34,6 @@ provision_extra = "yolo"
 requires_gpu = true
 # Ultralytics opens images from disk; cloud aliases must be staged on any execution target.
 requires_local_table_data = true
-job_configuration_path = "/configuration"
 # Compute resizes copied images to the model's input size, and only for fixed table revisions.
 image_resize_size_field = "imgsz"
 image_resize_requires_fixed_tables_field = "use_latest"
@@ -45,4 +44,5 @@ training = true
 data_inputs = ["train_table_url", "val_table_url", "pretrained_model_url"]
 
 [mcp]
+# Written from YoloRequest by `python -m tlc_plugin_sdk.mcp src/tlc_plugin_yolo`; a test keeps it current.
 tools = "mcp-tools.json"
