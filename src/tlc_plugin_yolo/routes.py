@@ -89,11 +89,7 @@ def get_route_handlers() -> list[BaseRouteHandler]:
 
     @get("/models/status", sync_to_thread=True)
     def models_status() -> dict[str, Any]:
-        """How many models loaded and, when none did, why — in words the UI can show.
-
-        Found live: on a bare Ubuntu server OpenCV's wheel could not dlopen libGL, the
-        ultralytics import failed, and the model dropdown was simply empty.
-        """
+        """How many models loaded and, when none did, why — in words the UI can show."""
         from tlc_plugin_yolo import models as models_pkg
 
         error = models_pkg.DISCOVERY_ERROR

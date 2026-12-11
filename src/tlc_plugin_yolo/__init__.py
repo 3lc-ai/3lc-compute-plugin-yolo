@@ -7,8 +7,8 @@ the queue / cancel / generic progress, and the job's outcome rides the generic
 channel too — ``ctx.result(run_url)`` for the run link, a raised exception (or
 ``ctx.fail``) for failure. On top of that this plugin re-emits its own ``/yolo``
 SocketIO events (``job_status`` / ``epoch_progress``) via ``ctx.emit`` for its
-embedded UI. ``ctx.params`` carries the ``project_id``; the ProjectStore resolves
-it to the frozen training config, exactly as the old runner did.
+embedded UI. ``ctx.params`` carries the form inline as ``project_config``, or the
+``project_id`` of a saved config, which the ProjectStore resolves.
 """
 
 from __future__ import annotations
@@ -98,13 +98,13 @@ class YoloPlugin(ComputePlugin):
     def run_job(self, ctx: JobContext) -> None:
         """Run a YOLO training or collection job against a host-provided context.
 
-        Reproduces the old runner's ``_execute_job`` setup: ``ctx.params`` carries a
-        ``project_id`` which is resolved against the ProjectStore to the frozen
-        training config, the model is looked up in ``MODEL_REGISTRY`` by
-        ``project.model_name``, ``.latest()`` table URLs are resolved when requested,
-        the 3LC project name is derived from the table when unset, and train-vs-collect
-        is selected by the project's ``mode``. Alias overrides are the SDK worker's: it
-        applies the host's ``_alias_overrides`` around this call.
+        ``ctx.params`` carries the form inline as ``project_config``, or the
+        ``project_id`` of a saved config, which the ProjectStore resolves. The model is
+        looked up in ``MODEL_REGISTRY`` by ``project.model_name``, ``.latest()`` table
+        URLs are resolved when requested, the 3LC project name is derived from the table
+        when unset, and train-vs-collect is selected by the project's ``mode``. Alias
+        overrides are the SDK worker's: it applies the host's ``_alias_overrides`` around
+        this call.
 
         Driven entirely by ``ctx``: ``ctx.progress`` / ``ctx.log`` feed the generic
         Queue & Progress panel (percent + label only — no training-specific fields),
@@ -196,7 +196,7 @@ class YoloPlugin(ComputePlugin):
         if root:
             params["_project_root_url"] = root
 
-        # ── Timing bookkeeping (lifted from the old runner) ──
+        # ── Timing bookkeeping ──
         _last_metrics: dict[str, Any] = {}
         _timing: dict[str, Any] = {
             "job_start": time.monotonic(),

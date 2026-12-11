@@ -54,13 +54,7 @@ def ensure_discovered() -> None:
 
 
 def discovery_hint(error: str) -> str:
-    """What to do about a discovery failure, in words the person can act on — ``""`` if unknown.
-
-    Each branch is a failure seen live: OpenCV's wheel on a bare Ubuntu server, the missing
-    ``[yolo]`` extra, a development API key validated against the production account service
-    (the worker's environment named no 3LC backend), and a worker whose project root was the
-    backend's default bucket it had no credentials for.
-    """
+    """What to do about a discovery failure, in words the person can act on — ``""`` if unknown."""
     if not error:
         return ""
     if "libGL" in error or "libgthread" in error or "libglib" in error:
@@ -84,12 +78,7 @@ def discovery_hint(error: str) -> str:
 
 
 def registry_failure_message(model_name: str) -> str:
-    """Why ``model_name`` cannot run here: the discovery failure when there was one, never a bare 'not found'.
-
-    Found live twice in one afternoon: a job on a remote node died with "Model 'yolov8' not found in
-    registry" while the worker's log held the real cause (a refused API key; then an unwritable
-    project root). The registry was empty because discovery failed, and the job must say so.
-    """
+    """Why ``model_name`` cannot run here: the discovery failure when there was one, never a bare 'not found'."""
     if not MODEL_REGISTRY and DISCOVERY_ERROR:
         hint = discovery_hint(DISCOVERY_ERROR)
         return f"No training models are available on this worker because model discovery failed: {DISCOVERY_ERROR}" + (
