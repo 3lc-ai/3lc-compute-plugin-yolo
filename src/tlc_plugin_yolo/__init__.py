@@ -66,8 +66,8 @@ class YoloPlugin(ComputePlugin):
     def run_job(self, ctx: JobContext) -> None:
         """Train or collect as the plan says, reporting the run as ``run`` and the job's result once it exists.
 
-        The run goes into the project the host names for the job (``project_name``), else the request's, else the
-        train table's. A run that ended stamps the preset it came from (``config_id``).
+        The run goes into the request's project, else the train table's; a request may not name another project
+        than the host's (``project_name``). A run that ended stamps the preset it came from (``config_id``).
         """
         request: YoloRequest = ctx.request
         plan = plan_training(request, host_project=str(ctx.params.get("project_name") or "").strip())

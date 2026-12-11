@@ -291,11 +291,13 @@ def test_a_body_without_a_run_name_or_project_goes_into_the_train_tables_project
     ultralytics.project = "Shelter"
     for mode in ("train", "collect"):
         harness.run_job(_body(mode=mode, run="", project="", run_name="", project_name=""))
-    trained, collected = ultralytics.settings
+    # The host fills an empty project_name with the project the page was opened from: the table's still wins.
+    harness.run_job(_body(run="", project="", run_name="", project_name="Other"))
+    trained, collected, opened_elsewhere = ultralytics.settings
     # Training names its run itself; collection leaves the name to the integration.
     assert trained["run_name"]
     assert "run_name" not in collected
-    assert trained["project_name"] == collected["project_name"] == "Shelter"
+    assert trained["project_name"] == collected["project_name"] == opened_elsewhere["project_name"] == "Shelter"
 
 
 def test_final_metrics_that_are_not_numbers_are_left_out_of_the_run_output(

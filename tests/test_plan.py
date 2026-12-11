@@ -143,12 +143,17 @@ def test_a_table_that_cannot_be_opened_is_refused_on_its_field(tables: Ultralyti
     assert _refused(val_table_url=VAL + "-gone") == ("val_table_url", sentence)
 
 
-def test_the_run_goes_into_the_host_s_project_else_the_request_s_else_the_table_s(tables: Ultralytics) -> None:
+def test_the_run_goes_into_the_request_s_project_else_the_table_s_and_never_another_than_the_host_s(
+    tables: Ultralytics,
+) -> None:
     tables.project = "Shelter"
     assert _plan().project == "Shelter"
     assert _plan(project="Breeds").project == "Breeds"
-    assert _plan("Breeds").project == "Breeds"
+    # The project a host fills in for a request that names none (the one a page was opened from) leaves the table's.
+    assert _plan("Breeds").project == "Shelter"
     assert _plan("Breeds", project="Breeds").project == "Breeds"
+    tables.project = ""
+    assert _plan("Breeds").project == "Breeds", "a table in no project"
     assert _refused("Breeds", project="Pets") == (
         "project",
         "This job may write only to the project Breeds: leave project empty, or give Breeds",

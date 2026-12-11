@@ -20,10 +20,9 @@ MODES: frozenset[str] = frozenset(get_args(Mode))
 #: The tasks YOLO trains, as 3LC's labels name them.
 Task = Literal["detection", "segmentation", "classification", "pose", "obb"]
 TASKS: tuple[str, ...] = get_args(Task)
-#: Ultralytics' name for each task, as ``YOLO(task=...)`` takes it.
 #: A saved preset's id: the name of its file in the preset store, so it names no file outside it.
 PRESET_ID = re.compile(r"[\w-]+")
-
+#: Ultralytics' name for each task, as ``YOLO(task=...)`` takes it.
 ULTRALYTICS_TASKS: Mapping[str, str] = {
     "detection": "detect",
     "segmentation": "segment",

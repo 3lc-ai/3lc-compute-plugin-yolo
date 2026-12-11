@@ -388,17 +388,15 @@
   }
   var hostProject = hostField('project_name'), hostRun = hostField('run_name');
 
-  /* An empty Project means the train table's project, which the check names: the host would otherwise put the run
-     into the project the page was opened from. The check names it for an accepted form whose Project is empty, and
-     the page keeps it for that train table while the check asks again after another edit, since Start can be
-     clicked meanwhile. */
-  var useLatest = document.getElementById('yolo-use-latest');
-  var tableProject = { table: null, project: '' };
+  /* An empty Project means the train table's project, where the job puts the run. The host's copy names the project
+     on the job's card, and the host fills an empty one with the project the page was opened from, so the page gives
+     it the project the check named for each train table, also while the check asks again after an edit. */
+  var tableProjects = Object.create(null);
   function mirror() {
-    var table = urlOf(train) + (useLatest.checked ? ' latest' : '');
+    var table = urlOf(train);
     var facts = lastVerdict && lastVerdict.ok ? lastVerdict.facts || {} : null;
-    if (facts && facts.project && !projectField.value.trim()) tableProject = { table: table, project: facts.project };
-    hostProject.value = projectField.value.trim() || (tableProject.table === table ? tableProject.project : '');
+    if (facts && facts.project && !projectField.value.trim()) tableProjects[table] = facts.project;
+    hostProject.value = projectField.value.trim() || tableProjects[table] || '';
     hostRun.value = runField.value.trim();
   }
 

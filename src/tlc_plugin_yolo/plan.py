@@ -180,7 +180,8 @@ def plan_training(request: YoloRequest, host_project: str = "") -> Plan:
 
     Args:
         request: The validated request.
-        host_project: The project the host names in the run body (``project_name``); the check has none.
+        host_project: The project the host names in the run body (``project_name``), which a request may not move
+            the run away from; the check has none.
 
     Raises:
         RequestProblems: When the trainer can't load on this worker, a table or its latest revision can't be opened,
@@ -286,15 +287,16 @@ def _annotation_type(table: Any, column: str) -> str:
 
 
 def _project(request: YoloRequest, host_project: str, train: Any) -> str:
-    """The host's project, else the request's, else the train table's.
+    """The request's project, else the train table's, as the check shows it; the host's for a table in none.
 
-    The host names a project when it authorized the job for one (a temporary GPU), and the page sends the two
-    equal: a request that names another is refused, so the run never goes elsewhere.
+    The host names a project when it authorized the job for one (a temporary GPU, whose tables are in it): a request
+    that names another is refused, so the run never goes elsewhere. A project the host fills in for a request that
+    names none, such as the one a page was opened from, leaves the run in its table's project.
     """
     if host_project and request.project and request.project != host_project:
         msg = f"This job may write only to the project {host_project}: leave project empty, or give {host_project}"
         raise RequestProblems.one(msg, "project")
-    return host_project or request.project or str(getattr(train, "project_name", "") or "")
+    return request.project or str(getattr(train, "project_name", "") or "") or host_project
 
 
 class _Report:
