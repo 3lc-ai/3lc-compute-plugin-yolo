@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 from tlc_plugin_yolo.configuration import Configuration
-from tlc_plugin_yolo.retraining import Replay
 
 
 def tools() -> dict:
@@ -17,16 +16,6 @@ def tools() -> dict:
                 "title": "Run Ultralytics YOLO",
                 "description": "Train YOLO or collect predictions and metrics on 3LC tables with the Hub settings.",
                 "inputSchema": Configuration.model_json_schema(),
-                "operation": {"kind": "job", "method": "POST", "path": "/configuration"},
-            },
-            {
-                "name": "run_from_source",
-                "title": "Repeat YOLO training",
-                "description": (
-                    "Restore a source run's editable settings and input revisions. Change only what was requested. "
-                    "Use execution for compute placement."
-                ),
-                "inputSchema": Replay.model_json_schema(),
                 "operation": {"kind": "job", "method": "POST", "path": "/configuration"},
             },
         ]

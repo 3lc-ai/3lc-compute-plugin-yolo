@@ -23,8 +23,7 @@ def client():
 
 
 def test_installed_manifest_matches_the_entire_editable_form():
-    tool, replay_tool = json.loads((PACKAGE / "mcp-tools.json").read_text())["tools"]
-    assert replay_tool["name"] == "run_from_source"
+    (tool,) = json.loads((PACKAGE / "mcp-tools.json").read_text())["tools"]
     assert tool["inputSchema"] == Configuration.model_json_schema()
     assert tool["operation"] == {"kind": "job", "method": "POST", "path": "/configuration"}
     props = tool["inputSchema"]["$defs"]["Parameters"]["properties"]
@@ -105,49 +104,3 @@ def test_defaults_use_detected_table_task(client, monkeypatch, task):
 def test_bad_settings_rejected_before_submission(client, change):
     response = client.post("/configuration", json={"task_type": "detection", "train_table_url": "/tmp/train", **change})
     assert response.status_code == 400
-
-
-@pytest.mark.parametrize("iou,extra", [(0.7, ""), (0.45, "iou=0.45")])
-def test_retraining_inherits_nondefault_iou_and_preserves_zero(iou, extra):
-    from tlc_plugin_yolo.retraining import retraining_form
-
-    record = {
-        "mode": "train",
-        "task": "detect",
-        "model": "/old/yolov8s.pt",
-        "device": "mps",
-        "workers": 0,
-        "iou": iou,
-        "seed": 0,
-        "3LC/train_url": "/train",
-        "3LC/val_url": "/val",
-        "3LC/project_name": "P",
-        "3LC/collect_loss": True,
-    }
-    defaults = {"workers": 8, "iou": 0.7, "seed": 0}
-    for saved in ({}, {"3LC/form": {"params": {"extra_args": f"seed=0 iou={iou}", "workers": 0}}}):
-        form = retraining_form({**record, **saved}, "new", {"model_size": "nano", "batch": 4}, defaults=defaults)
-        assert form["params"].get("extra_args", "") == extra
-        assert form["params"]["model"] == "yolov8n.pt" and form["params"]["device"] == ""
-        assert form["params"]["workers"] == 0 and form["params"]["batch"] == 4 and form["params"]["collect_loss"]
-        assert form["train_table_url"] == "/train" and form["val_table_url"] == "/val"
-
-
-def test_saved_form_takes_precedence_over_runtime_optimizer_settings():
-    from tlc_plugin_yolo.retraining import retraining_form
-
-    parameters = {
-        "mode": "train",
-        "task": "detect",
-        "model": "yolov8s.pt",
-        "3LC/train_url": "/train",
-        "iou": 0.45,
-        "momentum": 0.9,
-        "optimizer": "AdamW",
-        "3LC/form": {"params": {"extra_args": "", "optimizer": "auto"}},
-    }
-    form = retraining_form(
-        parameters, "repeat", {"model_size": "nano"}, defaults={"iou": 0.7, "momentum": 0.937, "optimizer": "auto"}
-    )
-    assert form["params"]["optimizer"] == "auto"
-    assert not form["params"].get("extra_args")
