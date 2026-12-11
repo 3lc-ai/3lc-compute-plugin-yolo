@@ -6,6 +6,9 @@ from __future__ import annotations
 
 import logging
 
+from tlc_plugin_sdk.request import RequestProblems
+
+from tlc_plugin_yolo.fields import MODEL_NAME
 from tlc_plugin_yolo.models.base import BaseTrainingModel
 
 logger = logging.getLogger(__name__)
@@ -77,13 +80,32 @@ def discovery_hint(error: str) -> str:
     return ""
 
 
+def discovery_failure() -> str:
+    """Why no trainer loaded on this worker: the discovery failure and what to do about it."""
+    if not DISCOVERY_ERROR:
+        return "No training models are available on this worker (model discovery registered none)."
+    hint = discovery_hint(DISCOVERY_ERROR)
+    return f"No training models are available on this worker because model discovery failed: {DISCOVERY_ERROR}" + (
+        f" {hint}" if hint else ""
+    )
+
+
 def registry_failure_message(model_name: str) -> str:
     """Why ``model_name`` cannot run here: the discovery failure when there was one, never a bare 'not found'."""
-    if not MODEL_REGISTRY and DISCOVERY_ERROR:
-        hint = discovery_hint(DISCOVERY_ERROR)
-        return f"No training models are available on this worker because model discovery failed: {DISCOVERY_ERROR}" + (
-            f" {hint}" if hint else ""
-        )
     if not MODEL_REGISTRY:
-        return "No training models are available on this worker (model discovery registered none)."
+        return discovery_failure()
     return f"Model '{model_name}' not found in registry (available: {', '.join(sorted(MODEL_REGISTRY))})"
+
+
+def load_trainer() -> BaseTrainingModel:
+    """The YOLO trainer, its library loaded on this worker.
+
+    Raises:
+        RequestProblems: When the library does not load here, with the reason and what to do about it.
+
+    """
+    ensure_discovered()
+    trainer = MODEL_REGISTRY.get(MODEL_NAME)
+    if trainer is None:
+        raise RequestProblems.one(discovery_failure())
+    return trainer

@@ -18,6 +18,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
+from tlc_plugin_sdk.shared import modality
 
 from tlc_plugin_yolo import models, runtime
 
@@ -48,11 +49,16 @@ class Table:
     url: str
     project_name: str
     newest: str | BaseException
+    task: str  #: The task its labels show; ``""`` for labels YOLO doesn't train.
+    rows: int = 10
+
+    def __len__(self) -> int:
+        return self.rows
 
     def latest(self) -> Table:
         if isinstance(self.newest, BaseException):
             raise self.newest
-        return Table(self.newest, self.project_name, self.newest)
+        return Table(self.newest, self.project_name, self.newest, self.task, self.rows)
 
 
 @dataclass
@@ -66,7 +72,7 @@ class Ultralytics:
         run: The run the integration makes.
         active: The run ``tlc.active_run()`` answers: the integration's, from the start of a collection on.
         trainer: The trainer of the last training, as Ultralytics hands it to the callbacks.
-        tables: The tables there are, by URL, with their task (for the page's detection).
+        tables: The tables there are, by URL, with the task their labels show (``""`` for none).
         latest: The newest revision of a table, by URL, or what finding it raises.
         best: Training leaves a ``best.pt``.
         between_batches: Called after each batch, e.g. to stop the job part-way.
@@ -91,7 +97,7 @@ class Ultralytics:
         if url not in self.tables and url not in self.latest.values():
             message = f"No table at {url}"
             raise FileNotFoundError(message)
-        return Table(url, "Pets", self.latest.get(url, url))
+        return Table(url, "Pets", self.latest.get(url, url), self.tables.get(url, ""))
 
     def detect_task(self, url: str) -> dict[str, Any]:
         """``/detect-task``'s answer for a table that opens, as the plugin's detection gives it."""
@@ -227,6 +233,8 @@ def ultralytics(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     monkeypatch.setitem(sys.modules, "tlc_ultralytics", integration)
     monkeypatch.setitem(sys.modules, "tlc_ultralytics.settings", settings)
     monkeypatch.setitem(sys.modules, "ultralytics.utils.downloads", _downloads())
+    # The labels' task, as the SDK reads it from a table's schema.
+    monkeypatch.setattr(modality, "detect_modality_from_table", lambda table: SimpleNamespace(modality=table.task))
     # The model module imports the integration as it loads, so it is loaded again on the fakes, and
     # unloaded afterwards with the registry, the discovery error and the store as they were.
     registered = dict(models.MODEL_REGISTRY)
