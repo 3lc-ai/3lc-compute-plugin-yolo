@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import contextlib
-import traceback
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -60,10 +59,6 @@ def _metric_settings(params: dict[str, Any], project_name: str | None, run_name:
     )
     if settings_kwargs["instance_embeddings_dim"] == 0:
         settings_kwargs["ground_truth_instance_embeddings"] = False
-
-    instance_layer = params.get("instance_embeddings_layer", "")
-    if instance_layer is not None and str(instance_layer).strip():
-        settings_kwargs["instance_embeddings_layer"] = int(instance_layer)
 
     _set_root_url(settings_kwargs, params)
     return settings_kwargs
@@ -351,7 +346,6 @@ class YOLOModel(BaseTrainingModel):
                 if tlc_run and hasattr(tlc_run, "url"):
                     run_url = str(tlc_run.url)
                 return {"run_url": run_url, "tlc_run": tlc_run, "final_metrics": {}}
-            traceback.print_exc()
             raise
         finally:
             trainer = getattr(model, "trainer", None)
@@ -431,9 +425,7 @@ class YOLOModel(BaseTrainingModel):
 
         # Progress callback for embedding reduction phases
         def _reduction_progress(phase: str, current: int, total: int) -> None:
-            if phase == "split_start":
-                pass
-            elif phase == "fit":
+            if phase == "fit":
                 if current == 0 and total > 0:
                     on_status(f"Fitting instance embedding reducer on {total} vectors...")
                 elif current == total and total > 0:
