@@ -81,7 +81,7 @@ def test_the_page_and_the_tool_are_the_request_model() -> None:
 
 def test_the_page_names_ultralytics_and_lists_its_jobs_under_the_form_and_its_help_under_them() -> None:
     html = (PLUGIN_DIR / "ui.html").read_text(encoding="utf-8")
-    assert html.index('class="yolo-license-note"') < html.index('aria-label="Ultralytics"') < html.index("</h1>")
+    assert html.index('class="plugin-license-note"') < html.index('aria-label="Ultralytics"') < html.index("</h1>")
     assert html.index("data-start") < html.index('<tlc-job-list heading="YOLO jobs">')
     assert html.index("</tlc-job-list>") < html.index('<details class="plugin-help">')
 
