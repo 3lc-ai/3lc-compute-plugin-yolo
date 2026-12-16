@@ -63,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Ultralytics wordmark again.
 - **YOLO needs Compute Service 1.3 and Hub 1.3** (`min_service_version`, `min_frontend_version`),
   which serve the check, the start button and the job list.
+- **The license note at the top is the Hub's card** (`.plugin-license-note`, Hub 1.4), as in the
+  RF-DETR plugin; the page no longer styles its own. A Hub before 1.4 shows it without the card.
 - The routes `/models`, `/models/status`, `/models/{name}/params`, `/detect-task`, `GET /projects/{id}`
   and `/projects/{id}/resolve-latest` are gone: the check answers what the page asked them, and the
   preset bar lists, saves and deletes presets, and never reads one alone.
