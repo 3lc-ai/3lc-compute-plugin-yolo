@@ -228,7 +228,14 @@ def test_start_sends_the_form_and_the_model_runs_it(harness: PluginHarness, page
     page.frame.wait_for_function(READY)
 
     (started,) = page.started()
-    assert started == {**PAGE_BODY, "run": "first", "project": "Pets", "run_name": "first", "project_name": "Pets"}
+    assert started == {
+        **PAGE_BODY,
+        "run": "first",
+        "project": "Pets",
+        "run_name": "first",
+        "project_name": "Pets",
+        "title": "first · yolov8n · Train",
+    }
     request = validate_request(YoloRequest, started)
     assert request == YoloRequest(train_table_url=TRAIN, val_table_url=VAL, run="first", project="Pets")
     events = harness.run_job({**started, "epochs": 1, "project_root_url": "s3://bucket/root"})
@@ -423,6 +430,9 @@ def test_a_preset_0_2_7_saved_fills_the_form_and_the_run_names_it_while_unchange
             "project": "Pets",
             "project_name": "Pets",
             "config_id": OLD_ID,
+            # The runtime names the job by the check's title. The check ran before the click set config_id, so the
+            # title has no preset name; the job's own title, from the request, has it.
+            "title": "pets/train · yolov5su · Train",
         }
         assert (edited["epochs"], edited["config_id"]) == (4, ""), "a changed form"
 
