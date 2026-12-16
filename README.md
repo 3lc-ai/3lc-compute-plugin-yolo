@@ -1,8 +1,15 @@
 # 3lc-compute-plugin-yolo
 
 The **Ultralytics YOLO training** plugin for the [3LC compute service](https://github.com/3lc-ai) —
-fine-tune [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) models on your data with
-live metrics, SocketIO progress, and experiment tracking.
+fine-tune [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) models on your data, or collect
+3LC metrics with one, following each run's progress and metrics in the Hub's job list.
+
+## The request and the MCP tool
+
+A job runs with one request model, `YoloRequest` in `src/tlc_plugin_yolo/request.py`: the run body,
+the check before a run and the Assistant's tool `train_yolo` take its fields. After changing it, write
+the tool file again with `python -m tlc_plugin_sdk.mcp src/tlc_plugin_yolo`; a test fails while the
+file is stale.
 
 ## Licensing
 
@@ -50,7 +57,7 @@ The plugin contract and author guide live in
 
 ## Staged SDK and publishing
 
-The staged `3lc` core and SDK 0.7 are not on PyPI yet; `pyproject.toml` routes both to the private
+The staged `3lc` core and SDK 0.9 are not on PyPI yet; `pyproject.toml` routes both to the private
 staging index. Set the index credentials in your shell before `uv sync --locked --group dev`
 (keep tokens out of source files); nothing else is needed:
 
@@ -69,8 +76,8 @@ requirement only when it names a pre-release or the resolver allows pre-releases
 usually pins the exact build (`==0.3.1.dev4201`).
 
 In source the plugin requires the lines it builds against (`3lc>=3.5.0.dev0`,
-`3lc-compute-plugin-sdk>=0.7.0.dev0`). Public PyPI publishing is a separate `v*` tag flow: the
-release job writes the release floors (`>=3.5.0`, `>=0.7.0`) with `scripts/release_floors.py` and
+`3lc-compute-plugin-sdk>=0.9.0.dev0`). Public PyPI publishing is a separate `v*` tag flow: the
+release job writes the release floors (`>=3.5.0`, `>=0.9.0`) with `scripts/release_floors.py` and
 refuses to publish until those versions are released on PyPI, so release 3lc and the SDK first and
 push the plugin tag only once their PyPI uploads have finished. Right after an upload PyPI can still
 answer 404 from its cache; rerun the job then. Before tagging, drop the staging sources for 3lc and

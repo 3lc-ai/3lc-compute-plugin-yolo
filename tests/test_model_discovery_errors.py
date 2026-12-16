@@ -1,30 +1,43 @@
 # Copyright 2026 3LC Inc.
 # SPDX-License-Identifier: AGPL-3.0-only
-"""A job on a worker with no models says why discovery failed, never a bare 'not found'."""
+"""A job on a worker whose trainer does not load says why, and what to do about it."""
 
 from __future__ import annotations
 
+import sys
+
 import pytest
+from conftest import Ultralytics
+from tlc_plugin_sdk.request import RequestProblems
 
 from tlc_plugin_yolo import models
 
 
-@pytest.fixture(autouse=True)
-def _clean_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(models, "MODEL_REGISTRY", {})
-    monkeypatch.setattr(models, "DISCOVERY_ERROR", "")
-
-
-def test_discovery_failure_reaches_the_job_message_with_a_hint(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        models,
-        "DISCOVERY_ERROR",
-        "RuntimeError: API key error: AccountService at https://api.3lc.ai/account rejected key (HTTP 403).",
+def test_a_trainer_that_does_not_load_is_refused_with_why_and_what_to_do(
+    ultralytics: Ultralytics, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delitem(sys.modules, "tlc_plugin_yolo.models.yolo")
+    monkeypatch.delattr(models, "yolo")
+    with monkeypatch.context() as broken:
+        # The integration does not import on this worker.
+        broken.setitem(sys.modules, "tlc_ultralytics", None)
+        with pytest.raises(RequestProblems) as refused:
+            models.load_trainer()
+    (problem,) = refused.value.problems
+    assert problem["field"] == ""
+    assert problem["message"] == (
+        "YOLO can't be loaded on this worker (ModuleNotFoundError: import of tlc_ultralytics halted; None in "
+        "sys.modules). The [yolo] extra is not installed in this plugin's environment: reinstall the plugin with it."
     )
-    msg = models.registry_failure_message("yolov8")
-    assert msg.startswith("No training models are available on this worker because model discovery failed:")
-    assert "rejected key" in msg
-    assert "TLC_RUNTIME_CONFIG" in msg, "the hint names the node-environment cause"
+    # A cause that has gone away is not held against the worker.
+    assert models.load_trainer() is not None
+
+
+def test_a_refused_api_key_names_the_node_environment() -> None:
+    error = "RuntimeError: API key error: AccountService at https://api.3lc.ai/account rejected key (HTTP 403)."
+    sentence = models.discovery_failure(error)
+    assert sentence.startswith(f"YOLO can't be loaded on this worker ({error}). The worker's 3LC API key was refused")
+    assert "TLC_RUNTIME_CONFIG" in sentence
 
 
 def test_unwritable_root_gets_its_own_hint() -> None:
@@ -32,27 +45,7 @@ def test_unwritable_root_gets_its_own_hint() -> None:
     assert "project root" in hint and "node environment" in hint
 
 
-def test_known_model_missing_lists_what_is_available(monkeypatch: pytest.MonkeyPatch) -> None:
-    class _Model:
-        name = "yolo11"
-
-    monkeypatch.setattr(models, "MODEL_REGISTRY", {"yolo11": _Model()})
-    assert models.registry_failure_message("yolov8") == "Model 'yolov8' not found in registry (available: yolo11)"
-
-
-def test_empty_registry_without_an_error_is_still_explained() -> None:
-    assert "discovery registered none" in models.registry_failure_message("yolov8")
-
-
-def test_ensure_discovered_retries_only_while_empty(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[int] = []
-    monkeypatch.setattr(models, "discover_models", lambda: calls.append(1))
-    models.ensure_discovered()
-    assert calls == [1]
-
-    class _Model:
-        name = "yolo11"
-
-    monkeypatch.setattr(models, "MODEL_REGISTRY", {"yolo11": _Model()})
-    models.ensure_discovered()
-    assert calls == [1], "a populated registry is not re-discovered"
+def test_a_failure_without_a_hint_points_at_the_log() -> None:
+    assert models.discovery_failure("OSError: disk full") == (
+        "YOLO can't be loaded on this worker (OSError: disk full). See the Compute Service's log."
+    )
