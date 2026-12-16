@@ -459,6 +459,16 @@ def test_a_body_without_a_train_table_or_with_one_that_is_gone_is_refused(
     assert ultralytics.yolo == []
 
 
+def test_a_training_that_collects_no_metrics_but_asks_for_embeddings_is_refused_before_it_runs(
+    harness: PluginHarness, ultralytics: Ultralytics
+) -> None:
+    assert harness.run_job(_body(collection_disable=True))[-1]["message"] == (
+        "collection_disable: Nothing is collected with it on: set Image Embeddings to Disabled and set Instance "
+        "Embeddings to 0, or turn it off"
+    )
+    assert ultralytics.yolo == []
+
+
 def test_a_worker_whose_trainer_does_not_load_says_why(
     ultralytics: Ultralytics, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -218,8 +218,8 @@ class YoloRequest(RunRequest):
     )
     collection_disable: bool = Field(
         False,
-        description="Collect no 3LC metrics; it needs image_embeddings_dim and instance_embeddings_dim 0, "
-        "collection_val_only off and collection_epoch_start empty",
+        description="Collect no 3LC metrics; it needs image_embeddings_dim 0, collection_val_only off, "
+        "collection_epoch_start empty and, for a task with instances, instance_embeddings_dim 0",
         json_schema_extra=TRAIN_ONLY,
     )
     collection_val_only: bool = Field(

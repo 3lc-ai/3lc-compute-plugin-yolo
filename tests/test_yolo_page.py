@@ -195,6 +195,22 @@ def test_a_table_whose_labels_show_no_task_takes_the_one_chosen(ultralytics: Ult
     page.frame.wait_for_function(_refused("Task: The labels show detection: choose From the labels"))
 
 
+def test_collecting_no_metrics_on_the_defaults_says_what_to_change_before_the_start(page: PluginPage) -> None:
+    page.set("#yolo-train-table", TRAIN)
+    page.frame.wait_for_function(_drawn("Checkpoint: yolov8n.pt, for detection."))
+    page.frame.check("#yolo-collection-disable")
+    refused = (
+        "Collect no 3LC metrics: Nothing is collected with it on: set Image Embeddings to Disabled and set Instance "
+        "Embeddings to 0, or turn it off"
+    )
+    page.frame.wait_for_function(_refused(refused))
+    assert page.start_button() == (True, refused, refused)
+
+    page.frame.select_option("#yolo-image-dim", "0")
+    page.set("#yolo-instance-dim", "0")
+    page.frame.wait_for_function(READY)
+
+
 def test_collect_hides_the_fields_only_training_uses_and_leaves_them_out(page: PluginPage) -> None:
     page.set("#yolo-train-table", TRAIN)
     page.frame.wait_for_function(_drawn("Checkpoint: yolov8n.pt, for detection."))

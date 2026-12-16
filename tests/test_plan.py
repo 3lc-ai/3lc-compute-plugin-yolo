@@ -77,6 +77,26 @@ def test_classification_collects_no_instance_embeddings(tables: Ultralytics) -> 
     assert _plan(instance_embeddings_reducer="pca", instance_embeddings_dim=64).request.instance_embeddings_dim == 64
 
 
+def test_a_training_that_collects_no_metrics_asks_for_none(tables: Ultralytics) -> None:
+    # The defaults ask for image and instance embeddings, which the integration refuses with collection disabled.
+    assert _refused(collection_disable=True) == (
+        "collection_disable",
+        "Nothing is collected with it on: set Image Embeddings to Disabled and set Instance Embeddings to 0, or turn "
+        "it off",
+    )
+    nothing = {"collection_disable": True, "image_embeddings_dim": 0, "instance_embeddings_dim": 0}
+    assert _plan(**nothing).request.ground_truth_instance_embeddings is False
+    assert _refused(**nothing, collection_epoch_start=3, collection_val_only=True) == (
+        "collection_disable",
+        "Nothing is collected with it on: empty Collection Start Epoch and turn off Collect metrics on the "
+        "validation table only, or turn it off",
+    )
+    # A classification table's instance embedding fields are hidden, and turned off: they ask for nothing.
+    assert _plan(train_table_url=CLASSES, collection_disable=True, image_embeddings_dim=0).task == "classification"
+    # Collect has no such field: it collects.
+    assert _plan(mode="collect", collection_disable=True).request.collection_disable is False
+
+
 def test_yolov5u_has_only_detection_checkpoints(tables: Ultralytics) -> None:
     assert _plan(model_family="yolov5u", model_size="small").named == "yolov5su.pt"
     assert _refused(train_table_url=SEGMENTS, model_family="yolov5u") == (

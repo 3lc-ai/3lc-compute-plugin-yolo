@@ -261,7 +261,7 @@
           },
           "collection_disable": {
             "default": false,
-            "description": "Collect no 3LC metrics; it needs image_embeddings_dim and instance_embeddings_dim 0, collection_val_only off and collection_epoch_start empty. Only when mode is train.",
+            "description": "Collect no 3LC metrics; it needs image_embeddings_dim 0, collection_val_only off, collection_epoch_start empty and, for a task with instances, instance_embeddings_dim 0. Only when mode is train.",
             "type": "boolean",
             "when": {
               "mode": [

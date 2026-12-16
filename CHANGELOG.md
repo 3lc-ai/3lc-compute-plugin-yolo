@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reads the checkpoint from the home folder, as Train does.
 - Fixed a preset save naming a file outside the preset folder through its id. A preset's id is
   letters, digits, `_` and `-`, and a save with any other id is refused.
+- Fixed Collect no 3LC metrics failing a training once it had started ("Cannot disable collection and
+  collect image embeddings.") while the form still asked for embeddings, as its defaults do, a start
+  epoch or metrics on the validation table only. The check refuses it before Start and names what to
+  change.
 - **A run no longer sends the previous table's task.** When the train table changed, the task
   detected for the table before stayed in the form until detection answered, and for good when it
   failed, so a run started meanwhile sent it with the new table. The job now reads the task from the

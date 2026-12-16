@@ -189,8 +189,8 @@ def plan_training(request: YoloRequest, host_project: str = "") -> Plan:
     Raises:
         RequestProblems: When the trainer can't load on this worker, a table or its latest revision can't be opened,
             the task can't be decided, a table has several label columns of the task's kind or labels without class
-            names, the family has no checkpoint for the task, or the run would go into another project than the
-            host's.
+            names, a training that collects no 3LC metrics asks for some, the family has no checkpoint for the task,
+            or the run would go into another project than the host's.
 
     """
     trainer = load_trainer()
@@ -207,6 +207,7 @@ def plan_training(request: YoloRequest, host_project: str = "") -> Plan:
             _labels_readable(val, task, "val_table_url")
     if task and task not in INSTANCE_TASKS:
         request = request.model_copy(update=NO_INSTANCES)
+    _collects_nothing(request)
     named = checkpoint_name(request.model_family, request.model_size, task) if task else ""
     if not named and not request.pretrained_model_url:
         msg = "YOLOv5u has only detection checkpoints: choose YOLOv8 or YOLO11"
@@ -277,6 +278,30 @@ def _labels_readable(table: Any, task: str, field: str) -> None:
     if classes is None:
         msg = "The labels have no class names: choose a table whose label column names its classes"
         raise RequestProblems.one(msg, field)
+
+
+def _collects_nothing(request: YoloRequest) -> None:
+    """Refuse a training that collects no 3LC metrics but asks for some, which the integration refuses once it starts.
+
+    The request is the plan's, with the instance embedding fields of a task without instances turned off: they are
+    the page's hidden fields then, and ask for nothing.
+    """
+    if not request.collection_disable:
+        return
+    changes = [
+        change
+        for change, asked in (
+            ("set Image Embeddings to Disabled", request.image_embeddings_dim != 0),
+            ("set Instance Embeddings to 0", request.instance_embeddings_dim != 0),
+            ("empty Collection Start Epoch", request.collection_epoch_start is not None),
+            ("turn off Collect metrics on the validation table only", request.collection_val_only),
+        )
+        if asked
+    ]
+    if changes:
+        listed = changes[0] if len(changes) == 1 else f"{', '.join(changes[:-1])} and {changes[-1]}"
+        msg = f"Nothing is collected with it on: {listed}, or turn it off"
+        raise RequestProblems.one(msg, "collection_disable")
 
 
 def _annotation_type(table: Any, column: str) -> str:
