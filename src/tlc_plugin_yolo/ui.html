@@ -23,7 +23,7 @@
 .yolo-why { margin-top: 6px; line-height: 1.5; min-height: 1.5em; }
 </style>
 
-<div class="plugin-page plugin-workbench" id="yolo-page">
+<div class="plugin-page plugin-workbench" id="yolo-page" data-mode-field="mode">
 <div class="plugin-license-note">
   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v11"/><path d="M3 5h10"/><path d="M5 5l-2.2 4.5a2.4 2.4 0 0 0 4.4 0L5 5z"/><path d="M11 5l-2.2 4.5a2.4 2.4 0 0 0 4.4 0L11 5z"/><path d="M6 14h4"/></svg>
   <span>
@@ -389,18 +389,17 @@
     hostRun.value = runField.value.trim();
   }
 
-  /* ── The fields of the mode, and of the task the check found ── */
-  // A field the mode or the task doesn't use is hidden and disabled, so the browser's own checks skip it; the model
-  // drops another mode's fields and the plan another task's, and switching back shows them again. Until the check
-  // finds the task, every task's fields show.
+  /* ── The mode's buttons and help, and the fields of the task the check found; the runtime shows the fields of the
+     mode (data-modes) ── */
+  // A field the task doesn't use is hidden and disabled, so the browser's own checks skip it; the plan turns it off,
+  // and a table of a task that uses it shows it again. Until the check finds the task, every task's fields show.
   var shownTask = '';
 
   function layout() {
     var mode = modeField.value;
-    Array.prototype.forEach.call(page.querySelectorAll('[data-modes], [data-tasks]'), function(el) {
-      var modes = el.getAttribute('data-modes'), tasks = el.getAttribute('data-tasks');
-      var shown = (!modes || modes.split(' ').indexOf(mode) >= 0) &&
-        (!tasks || !shownTask || tasks.split(' ').indexOf(shownTask) >= 0);
+    Array.prototype.forEach.call(page.querySelectorAll('[data-tasks]'), function(el) {
+      var tasks = el.getAttribute('data-tasks');
+      var shown = !shownTask || tasks.split(' ').indexOf(shownTask) >= 0;
       el.style.display = shown ? '' : 'none';
       Array.prototype.forEach.call(el.querySelectorAll('[name]'), function(field) { field.disabled = !shown; });
     });

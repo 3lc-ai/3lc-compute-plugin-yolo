@@ -15,13 +15,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from tlc_plugin_sdk.request import TRY_AGAIN, RequestProblems
+from tlc_plugin_sdk.request import TRY_AGAIN, WHEN, RequestProblems
 from tlc_plugin_sdk.shared.tables import open_table, table_label
 from tlc_plugin_sdk.shared.url_utils import name_of, stem_of
 
 from tlc_plugin_yolo.models import load_trainer
 from tlc_plugin_yolo.request import (
-    FIELD_MODES,
     INSTANCE_TASKS,
     TASKS,
     ULTRALYTICS_TASKS,
@@ -131,7 +130,11 @@ class Plan:
 
     def form(self) -> dict[str, Any]:
         """The request the job ran, as the run records it: the fields its mode uses, on the tables' revisions."""
-        unused = {name for name, modes in FIELD_MODES.items() if self.request.mode not in modes}
+        unused = set()
+        for name, info in YoloRequest.model_fields.items():
+            when = info.json_schema_extra.get(WHEN, {}) if isinstance(info.json_schema_extra, dict) else {}
+            if self.request.mode not in when.get("mode", [self.request.mode]):
+                unused.add(name)
         form = self.request.model_dump(mode="json", exclude={"config_id", *unused})
         form["train_table_url"] = str(self.train.url)
         form["val_table_url"] = str(self.val.url) if self.val is not None else ""

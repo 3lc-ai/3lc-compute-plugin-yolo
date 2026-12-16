@@ -10,13 +10,12 @@ import re
 from collections.abc import Mapping
 from typing import Any, ClassVar, Literal, get_args
 
-from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
-from tlc_plugin_sdk.request import RunRequest
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
+from tlc_plugin_sdk.request import WHEN, RunRequest
 from tlc_plugin_sdk.shared.tables import table_label
 from tlc_plugin_sdk.shared.url_utils import stem_of
 
 Mode = Literal["train", "collect"]
-MODES: frozenset[str] = frozenset(get_args(Mode))
 #: The tasks YOLO trains, as 3LC's labels name them.
 Task = Literal["detection", "segmentation", "classification", "pose", "obb"]
 TASKS: tuple[str, ...] = get_args(Task)
@@ -46,25 +45,8 @@ Size = Literal["nano", "small", "medium", "large", "extra-large"]
 SIZE_LETTERS: Mapping[str, str] = {"nano": "n", "small": "s", "medium": "m", "large": "l", "extra-large": "x"}
 #: The most dimensions PCA reduces instance embeddings to.
 PCA_MAX_DIM = 512
-#: The fields only training uses; Collect runs the checkpoint once and drops them. Every other field is both modes'.
-FIELD_MODES: Mapping[str, frozenset[str]] = dict.fromkeys(
-    (
-        "epochs",
-        "lr0",
-        "lrf",
-        "optimizer",
-        "patience",
-        "workers",
-        "copy_model_to_run",
-        "extra_args",
-        "exclude_zero_weight_training",
-        "collection_val_only",
-        "collection_disable",
-        "collection_epoch_start",
-        "collection_epoch_interval",
-    ),
-    frozenset({"train"}),
-)
+#: The ``json_schema_extra`` of a field only training uses: Collect runs the checkpoint once and drops it.
+TRAIN_ONLY: dict[str, Any] = {WHEN: {"mode": ["train"]}}
 
 
 def checkpoint_name(family: str, size: str, task: str) -> str:
@@ -128,12 +110,11 @@ class YoloRequest(RunRequest):
 
     Modes: train fine-tunes a pretrained checkpoint on train_table_url for epochs passes, validating on val_table_url
     after each (without one it trains without validation), and collects per-sample metrics and embeddings into a new
-    3LC run; collect runs the checkpoint once over the tables and collects the same metrics into a new run. Fields
-    whose description starts with "train:" are training's and ignored by collect. The task (detection,
-    segmentation, classification, pose or obb) is the one the train table's labels show; set task only for a table
-    whose labels show none. The checkpoint is Ultralytics' pretrained model_family in model_size for that task, or
-    the file pretrained_model_url names. The instance embedding fields are ignored for classification. Training
-    takes a GPU and can take hours. The job reports the run as `run` as soon as it exists, with its final
+    3LC run; collect runs the checkpoint once over the tables and collects the same metrics into a new run. The task
+    (detection, segmentation, classification, pose or obb) is the one the train table's labels show; set task only
+    for a table whose labels show none. The checkpoint is Ultralytics' pretrained model_family in model_size for that
+    task, or the file pretrained_model_url names. The instance embedding fields are ignored for classification.
+    Training takes a GPU and can take hours. The job reports the run as `run` as soon as it exists, with its final
     validation metrics once training has ended.
     """
 
@@ -171,30 +152,52 @@ class YoloRequest(RunRequest):
     )
     copy_model_to_run: bool = Field(
         True,
-        description="train: copy the best weights into the run's folder; otherwise the run names them where they "
-        "were written, on the machine that trained",
+        description="Copy the best weights into the run's folder; otherwise the run names them where they were "
+        "written, on the machine that trained",
+        json_schema_extra=TRAIN_ONLY,
     )
-    workers: int = Field(8, ge=0, le=32, description="train: data loader processes; 0 loads in the training process")
-    epochs: int = Field(50, ge=1, le=1000, description="train: how many passes over the train table")
+    workers: int = Field(
+        8,
+        ge=0,
+        le=32,
+        description="Data loader processes; 0 loads in the training process",
+        json_schema_extra=TRAIN_ONLY,
+    )
+    epochs: int = Field(
+        50, ge=1, le=1000, description="How many passes over the train table", json_schema_extra=TRAIN_ONLY
+    )
     batch: int = Field(16, ge=1, le=512, description="Images per batch")
     imgsz: int = Field(
         640, ge=32, le=8192, description="The image size in pixels: each image is scaled so its longer side is this"
     )
-    lr0: float = Field(0.01, ge=0.0001, le=1.0, description="train: the initial learning rate")
-    lrf: float = Field(0.01, ge=0.0001, le=1.0, description="train: the final learning rate, as a fraction of lr0")
+    lr0: float = Field(0.01, ge=0.0001, le=1.0, description="The initial learning rate", json_schema_extra=TRAIN_ONLY)
+    lrf: float = Field(
+        0.01,
+        ge=0.0001,
+        le=1.0,
+        description="The final learning rate, as a fraction of lr0",
+        json_schema_extra=TRAIN_ONLY,
+    )
     optimizer: Literal["auto", "SGD", "Adam", "AdamW"] = Field(
-        "auto", description="train: the optimizer; auto chooses one for the length of the training"
+        "auto",
+        description="The optimizer; auto chooses one for the length of the training",
+        json_schema_extra=TRAIN_ONLY,
     )
     patience: int = Field(
-        50, ge=0, le=500, description="train: stop after this many epochs without improvement; 0 never stops early"
+        50,
+        ge=0,
+        le=500,
+        description="Stop after this many epochs without improvement; 0 never stops early",
+        json_schema_extra=TRAIN_ONLY,
     )
     device: str = Field(
         "", description="The device to run on: empty picks one; cpu, mps, a GPU's number (0), or several (0,1)"
     )
     extra_args: dict[str, bool | int | float | str] = Field(
         default_factory=dict,
-        description='train: other Ultralytics training arguments by name, e.g. {"cos_lr": true, "weight_decay": '
-        "0.0005}; each wins over the field of its name. Not imgsz: that is a field of its own",
+        description='Other Ultralytics training arguments by name, e.g. {"cos_lr": true, "weight_decay": 0.0005}; '
+        "each wins over the field of its name. Not imgsz: that is a field of its own",
+        json_schema_extra=TRAIN_ONLY,
     )
     image_embeddings_dim: Literal[0, 2, 3] = Field(
         2, description="The dimensions of each image's embedding to collect: 0 collects none"
@@ -207,25 +210,33 @@ class YoloRequest(RunRequest):
     collect_loss: bool = Field(False, description="Collect each sample's loss")
     sampling_weights: bool = Field(False, description="Sample the train table's rows by their sample weights")
     exclude_zero_weight_training: bool = Field(
-        False, description="train: leave rows of sample weight 0 out of training"
+        False, description="Leave rows of sample weight 0 out of training", json_schema_extra=TRAIN_ONLY
     )
     exclude_zero_weight_collection: bool = Field(
         False, description="Leave rows of sample weight 0 out of the collected metrics"
     )
     collection_disable: bool = Field(
         False,
-        description="train: collect no 3LC metrics; it needs image_embeddings_dim and instance_embeddings_dim 0, "
+        description="Collect no 3LC metrics; it needs image_embeddings_dim and instance_embeddings_dim 0, "
         "collection_val_only off and collection_epoch_start empty",
+        json_schema_extra=TRAIN_ONLY,
     )
-    collection_val_only: bool = Field(False, description="train: collect metrics on the validation table only")
+    collection_val_only: bool = Field(
+        False, description="Collect metrics on the validation table only", json_schema_extra=TRAIN_ONLY
+    )
     collection_epoch_start: int | None = Field(
         None,
         ge=1,
         le=1000,
-        description="train: the first epoch after which metrics are collected; empty: only once training has ended",
+        description="The first epoch after which metrics are collected; empty: only once training has ended",
+        json_schema_extra=TRAIN_ONLY,
     )
     collection_epoch_interval: int = Field(
-        1, ge=1, le=100, description="train: collect metrics every this many epochs from collection_epoch_start"
+        1,
+        ge=1,
+        le=100,
+        description="Collect metrics every this many epochs from collection_epoch_start",
+        json_schema_extra=TRAIN_ONLY,
     )
     instance_embeddings_reducer: Literal["umap", "pacmap", "pca"] = Field(
         "umap", description="How instance embeddings are reduced; pca reduces to any number of dimensions"
@@ -248,16 +259,6 @@ class YoloRequest(RunRequest):
         "",
         description="The saved preset the page's form came from, whose last use the run records; leave it empty",
     )
-
-    @model_validator(mode="before")
-    @classmethod
-    def _only_its_modes_fields(cls, data: object) -> object:
-        if not isinstance(data, Mapping):
-            return data
-        mode = data.get("mode", cls.model_fields["mode"].default)
-        if not isinstance(mode, str) or mode not in MODES:
-            return data
-        return {key: value for key, value in data.items() if mode in FIELD_MODES.get(key, MODES)}
 
     @field_validator("extra_args", mode="before")
     @classmethod

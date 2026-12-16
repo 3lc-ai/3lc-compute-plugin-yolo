@@ -15,13 +15,13 @@ import pytest
 
 pytest.importorskip("tlc_plugin_sdk.page_harness")
 
-from conftest import CLASSES, PAGE_BODY, PLUGIN_DIR, RUN, TRAIN, VAL, Ultralytics
+from conftest import CLASSES, PAGE_BODY, PLUGIN_DIR, RUN, TRAIN, TRAIN_ONLY, VAL, Ultralytics
 from tlc_plugin_sdk.harness import PluginHarness
 from tlc_plugin_sdk.job_context import JobContext, JobFailed
 from tlc_plugin_sdk.request import validate_request
 
 from tlc_plugin_yolo import models
-from tlc_plugin_yolo.request import FIELD_MODES, YoloRequest
+from tlc_plugin_yolo.request import YoloRequest
 
 # What the page starts for a training of a small model for two epochs, with a run name and a project, and the root the
 # host stamps.
@@ -79,7 +79,7 @@ REQUEST = {
 }
 # What the run records: the request without the preset, and in Collect without the fields only training uses.
 FORM = {key: value for key, value in REQUEST.items() if key != "config_id"}
-COLLECTED = {key: value for key, value in FORM.items() if key not in FIELD_MODES} | {"mode": "collect"}
+COLLECTED = {key: value for key, value in FORM.items() if key not in TRAIN_ONLY} | {"mode": "collect"}
 # What the summary of a training of that form details.
 DETAILS = {
     "run": "run-1",

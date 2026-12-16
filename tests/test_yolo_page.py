@@ -13,23 +13,25 @@ import pytest
 
 pytest.importorskip("tlc_plugin_sdk.page_harness")
 
-from conftest import CLASSES, PAGE_BODY, PLUGIN_DIR, TRAIN, VAL, Ultralytics
+from conftest import CLASSES, PAGE_BODY, PLUGIN_DIR, TRAIN, TRAIN_ONLY, VAL, Ultralytics
 from tlc_plugin_sdk.harness import PluginHarness, request_page_problems
 from tlc_plugin_sdk.page_harness import PluginPage, open_page
 from tlc_plugin_sdk.request import validate_request
 
 from tlc_plugin_yolo.plan import NO_INSTANCES
-from tlc_plugin_yolo.request import FIELD_MODES, INSTANCE_TASKS, TASKS, YoloRequest
+from tlc_plugin_yolo.request import INSTANCE_TASKS, TASKS, YoloRequest
 
 START = "Start Ultralytics YOLO"
 # The preset bar has its list, and has opened the form on a draft or the defaults.
 PRESETS = "() => !document.getElementById('yolo-presets-select').disabled"
-# What the page shows: the task select's first option, the lines drawn from the check, and the named fields it hides.
+# What the page shows: the task select's first option, the lines drawn from the check, and the named fields hidden, by
+# the runtime for the mode (data-modes) and by the page for the task (data-tasks).
 SHOWN = """() => ({
   task: document.getElementById('yolo-task').options[0].textContent,
   data: document.getElementById('yolo-data-facts').textContent,
   model: document.getElementById('yolo-model-facts').textContent,
-  hidden: [...document.querySelectorAll('[data-modes], [data-tasks]')].filter(el => el.style.display === 'none')
+  hidden: [...document.querySelectorAll('[data-modes], [data-tasks]')]
+    .filter(el => el.hidden || el.style.display === 'none')
     .flatMap(el => [...el.querySelectorAll('[name]')].map(field => field.name)),
   disabled: [...document.querySelectorAll('#yolo-page [name]')].filter(field => field.disabled)
     .map(field => field.name),
@@ -94,7 +96,7 @@ def test_the_fields_of_a_mode_and_of_instance_tasks_are_the_models(page: PluginP
       instance: [...document.querySelectorAll('[data-tasks] [name]')].map(field => field.name),
     })""")
     assert set(marked["modes"]) == {"train"}
-    assert sorted(marked["train"]) == sorted(FIELD_MODES)
+    assert sorted(marked["train"]) == sorted(TRAIN_ONLY)
     assert marked["tasks"] == [" ".join(task for task in TASKS if task in INSTANCE_TASKS)]
     assert sorted(marked["instance"]) == sorted(INSTANCE_FIELDS)
     assert set(NO_INSTANCES) <= set(INSTANCE_FIELDS)
@@ -193,7 +195,7 @@ def test_a_table_whose_labels_show_no_task_takes_the_one_chosen(ultralytics: Ult
     page.frame.wait_for_function(_refused("Task: The labels show detection: choose From the labels"))
 
 
-def test_collect_hides_and_disables_the_fields_only_training_uses(page: PluginPage) -> None:
+def test_collect_hides_the_fields_only_training_uses_and_leaves_them_out(page: PluginPage) -> None:
     page.set("#yolo-train-table", TRAIN)
     page.frame.wait_for_function(_drawn("Checkpoint: yolov8n.pt, for detection."))
     page.frame.click("#yolo-mode-buttons [data-mode=collect]")
@@ -202,10 +204,9 @@ def test_collect_hides_and_disables_the_fields_only_training_uses(page: PluginPa
         ["Collect"],
         "Collect metrics on an existing Ultralytics YOLO model (no training).",
     )
-    assert sorted(shown["hidden"]) == sorted(FIELD_MODES)
-    assert set(FIELD_MODES) <= set(shown["disabled"])
+    assert sorted(shown["hidden"]) == sorted(TRAIN_ONLY)
 
-    # A training field out of its range doesn't hold Collect up: it is disabled, and the model drops it.
+    # A training field out of its range doesn't hold Collect up: the runtime leaves it out.
     page.frame.click("#yolo-mode-buttons [data-mode=train]")
     page.set("#yolo-epochs", "5000")
     assert page.start_button()[1] == "Epochs: Value must be less than or equal to 1000."
@@ -214,7 +215,8 @@ def test_collect_hides_and_disables_the_fields_only_training_uses(page: PluginPa
     page.frame.click("[data-start]")
     page.frame.wait_for_function(READY)
     (started,) = page.started()
-    assert (started["mode"], started["epochs"]) == ("collect", 5000)
+    assert started["mode"] == "collect"
+    assert not TRAIN_ONLY & started.keys()
     assert validate_request(YoloRequest, started).epochs == YoloRequest.model_fields["epochs"].default
 
 
@@ -354,7 +356,7 @@ def test_a_kept_page_comes_back_as_it_was_left(harness: PluginHarness) -> None:
         page.frame.wait_for_function(_drawn("Checkpoint: yolo11m-cls.pt, for classification."))
         shown = _shown(page)
         assert shown["mode"] == ["Collect"]
-        assert sorted(shown["hidden"]) == sorted({*FIELD_MODES, *INSTANCE_FIELDS})
+        assert sorted(shown["hidden"]) == sorted({*TRAIN_ONLY, *INSTANCE_FIELDS})
         assert page.frame.evaluate("() => document.getElementById('yolo-presets-select').value") == "__custom__", (
             "the preset bar opened on the form as it came back: the defaults, changed"
         )

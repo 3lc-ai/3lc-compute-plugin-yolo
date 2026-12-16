@@ -12,14 +12,12 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
-from conftest import PLUGIN_DIR, TRAIN
-from tlc_plugin_sdk.mcp import stale_tools
+from conftest import PLUGIN_DIR, TRAIN, TRAIN_ONLY
+from tlc_plugin_sdk.mcp import request_tool, stale_tools
 from tlc_plugin_sdk.request import RequestProblems, validate_request
 
 from tlc_plugin_yolo.request import (
     CHECKPOINTS,
-    FIELD_MODES,
-    MODES,
     TASK_SUFFIXES,
     TASKS,
     ULTRALYTICS_TASKS,
@@ -79,11 +77,24 @@ def test_collect_drops_the_fields_only_training_uses() -> None:
     assert _refusal(**train_only) == "extra_args: Set Image Size in its own field"
 
 
-def test_each_fields_description_says_whether_only_training_uses_it() -> None:
-    assert set(FIELD_MODES) <= set(YoloRequest.model_fields)
-    assert all(modes < MODES for modes in FIELD_MODES.values())
-    for name, info in YoloRequest.model_fields.items():
-        assert (info.description or "").startswith("train: ") == (name in FIELD_MODES), name
+def test_the_tool_says_which_fields_only_training_uses() -> None:
+    assert set(TRAIN_ONLY) == {
+        "copy_model_to_run",
+        "workers",
+        "epochs",
+        "lr0",
+        "lrf",
+        "optimizer",
+        "patience",
+        "extra_args",
+        "exclude_zero_weight_training",
+        "collection_disable",
+        "collection_val_only",
+        "collection_epoch_start",
+        "collection_epoch_interval",
+    }
+    for name, prop in request_tool(YoloRequest).inputSchema["properties"].items():
+        assert prop["description"].endswith(" Only when mode is train.") == (name in TRAIN_ONLY), name
 
 
 def test_extra_arguments_are_taken_as_the_page_types_them() -> None:

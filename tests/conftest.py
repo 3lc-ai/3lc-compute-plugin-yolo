@@ -21,8 +21,15 @@ import pytest
 from tlc_plugin_sdk.shared import modality
 
 from tlc_plugin_yolo import models
+from tlc_plugin_yolo.request import YoloRequest
 
 PLUGIN_DIR = Path(__file__).resolve().parents[1] / "src" / "tlc_plugin_yolo"
+#: The fields only training uses, as the model says: Collect drops them, and the page shows them in Train only.
+TRAIN_ONLY = frozenset(
+    name
+    for name, prop in YoloRequest.model_json_schema()["properties"].items()
+    if prop.get("when") == {"mode": ["train"]}
+)
 TRAIN = "s3://bucket/root/Pets/datasets/pets/tables/train"
 VAL = "s3://bucket/root/Pets/datasets/pets/tables/val"
 CLASSES = "s3://bucket/root/Pets/datasets/breeds/tables/train"
