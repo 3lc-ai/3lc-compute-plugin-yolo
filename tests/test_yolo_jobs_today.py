@@ -17,7 +17,7 @@ pytest.importorskip("tlc_plugin_sdk.page_harness")
 
 from conftest import CLASSES, PAGE_BODY, PLUGIN_DIR, RUN, TRAIN, VAL, Ultralytics
 from tlc_plugin_sdk.harness import PluginHarness
-from tlc_plugin_sdk.job_context import JobContext
+from tlc_plugin_sdk.job_context import JobContext, JobFailed
 from tlc_plugin_sdk.request import validate_request
 
 from tlc_plugin_yolo import models
@@ -501,6 +501,23 @@ def test_a_failure_in_training_ends_the_job_with_a_sentence_after_the_run_was_pu
     }
     assert "3LC/form" not in ultralytics.run.parameters
     assert "ultralytics_output_dir" in ultralytics.run.parameters
+
+
+@pytest.mark.parametrize(
+    "failure", [ValueError("'cos_lr2' is not a valid YOLO argument"), RuntimeError("CUDA out of memory")]
+)
+def test_a_failed_jobs_sentence_has_the_error_as_its_cause(
+    harness: PluginHarness, ultralytics: Ultralytics, failure: Exception, tmp_path: Path
+) -> None:
+    # The sentence asks the person what to do; the error it was worded from is its cause, found as a worker finds
+    # one: the explicit cause, else the error being handled unless that is suppressed.
+    ultralytics.failure = failure
+    ctx = JobContext("job-1", BODY, tmp_path, sink=lambda _event: None, cancel_event=threading.Event())
+    ctx.request = validate_request(YoloRequest, BODY)
+    with pytest.raises(JobFailed) as failed:
+        harness.plugin.run_job(ctx)
+    cause = failed.value.__cause__ or (None if failed.value.__suppress_context__ else failed.value.__context__)
+    assert cause is failure
 
 
 def _stopped(harness: PluginHarness, ultralytics: Ultralytics, body: dict[str, Any], tmp_path: Path) -> list[Any]:

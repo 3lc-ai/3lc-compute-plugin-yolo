@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from tlc_plugin_sdk.request import RequestProblems
+from tlc_plugin_sdk.request import TRY_AGAIN, RequestProblems
 from tlc_plugin_sdk.shared.tables import open_table, table_label
 from tlc_plugin_sdk.shared.url_utils import name_of, stem_of
 
@@ -48,8 +48,7 @@ LABEL_COLUMNS: Mapping[str, tuple[str, frozenset[str]]] = {
 }
 #: The counts a sentence spells out; a larger count is written in digits.
 COUNTS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
-#: What a failed job asks a person to do, and one that ran out of memory.
-TRY_AGAIN = "try again, and see the Compute Service's log if it fails again"
+#: What a job that ran out of memory asks a person to do.
 SMALLER = "lower Batch Size or Image Size, or choose a smaller model size"
 #: The decimals a metric card shows.
 METRIC_DECIMALS = 4
@@ -96,8 +95,9 @@ class Plan:
         """Train or collect as planned, reporting through ``ctx`` as the trainer goes.
 
         The run is the job's result and its ``run`` output as soon as the integration makes it. A failure says what
-        the run kept, then fails the job with a sentence; a stop marks the run cancelled and says what it kept. A job
-        that ends records on the run the request it ran (``3LC/form``), with the tables' resolved revisions.
+        the run kept, then fails the job with a sentence while the error is handled, so the error is the failure's
+        cause; a stop marks the run cancelled and says what it kept. A job that ends records on the run the request
+        it ran (``3LC/form``), with the tables' resolved revisions.
         """
         report = _Report(ctx, self.request)
         work = self.trainer.collect if self.request.mode == "collect" else self.trainer.train
