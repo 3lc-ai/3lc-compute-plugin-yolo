@@ -195,6 +195,7 @@ def plan_training(request: YoloRequest, host_project: str = "") -> Plan:
     """
     trainer = load_trainer()
     train = open_table(request.train_table_url, "train_table_url")
+    project = _project(request, host_project, train)
     val = open_table(request.val_table_url, "val_table_url") if request.val_table_url else None
     if request.use_latest:
         train = _latest(train, "train_table_url")
@@ -212,7 +213,7 @@ def plan_training(request: YoloRequest, host_project: str = "") -> Plan:
     if not named and not request.pretrained_model_url:
         msg = "YOLOv5u has only detection checkpoints: choose YOLOv8 or YOLO11"
         raise RequestProblems.one(msg, "model_family")
-    return Plan(request, trainer, train, val, labels, task, named, _project(request, host_project, train))
+    return Plan(request, trainer, train, val, labels, task, named, project)
 
 
 def _latest(table: Any, field: str) -> Any:
@@ -319,7 +320,8 @@ def _project(request: YoloRequest, host_project: str, train: Any) -> str:
 
     The host names a project when it authorized the job for one (a temporary GPU, whose tables are in it): a request
     that names another is refused, so the run never goes elsewhere. A project the host fills in for a request that
-    names none, such as the one a page was opened from, leaves the run in its table's project.
+    names none, such as the one a page was opened from, leaves the run in its table's project. The table is the one
+    the request gives, never its latest revision, which may be in a project the host did not authorize.
     """
     if host_project and request.project and request.project != host_project:
         msg = f"This job may write only to the project {host_project}: leave project empty, or give {host_project}"

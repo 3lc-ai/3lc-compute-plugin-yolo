@@ -178,3 +178,17 @@ def test_the_run_goes_into_the_request_s_project_else_the_table_s_and_never_anot
         "project",
         "This job may write only to the project Breeds: leave project empty, or give Breeds",
     )
+
+
+def test_with_use_latest_the_run_goes_into_the_given_table_s_project_not_its_latest_revision_s(
+    tables: Ultralytics,
+) -> None:
+    # The train table's newest revision is in another project: a host that authorized the job for the given table's
+    # project (a temporary GPU) never has the run written into that one.
+    elsewhere = "s3://bucket/root/Other/datasets/pets/tables/train"
+    tables.latest = {TRAIN: elsewhere}
+    tables.projects = {elsewhere: "Other"}
+    plan = _plan("Pets", use_latest=True)
+    assert (plan.train.url, plan.train.project_name) == (elsewhere, "Other")
+    assert (plan.project, plan.facts()["project"]) == ("Pets", "Pets")
+    assert _plan(use_latest=True).project == "Pets", "with no project from the host either"

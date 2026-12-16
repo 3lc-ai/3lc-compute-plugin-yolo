@@ -372,6 +372,15 @@ def test_use_latest_runs_on_the_newest_revisions_and_records_them(
     assert (form["train_table_url"], form["val_table_url"], form["use_latest"]) == (TRAIN + "-v2", VAL + "-v2", False)
 
 
+def test_use_latest_keeps_the_run_in_the_given_tables_project(harness: PluginHarness, ultralytics: Ultralytics) -> None:
+    elsewhere = "s3://bucket/root/Other/datasets/pets/tables/train"
+    ultralytics.latest = {TRAIN: elsewhere}
+    ultralytics.projects = {elsewhere: "Other"}
+    assert harness.run_job(_body(use_latest=True, project="", val_table_url=""))[-1]["event"] == "done"
+    assert ultralytics.yolo[0]["train"]["tables"]["train"] == elsewhere
+    assert ultralytics.settings[0]["project_name"] == "Pets"
+
+
 def test_a_latest_revision_that_cannot_be_found_is_refused(harness: PluginHarness, ultralytics: Ultralytics) -> None:
     ultralytics.latest = {TRAIN: TRAIN + "-v2", VAL: FileNotFoundError("No revisions of val")}
     events = harness.run_job(_body(use_latest=True))

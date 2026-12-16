@@ -43,8 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ran as `3LC/form`, on the tables' resolved revisions; the job reports the run as `run`, each
   epoch's validation metrics, and a summary, and a failed job says what to do instead of the
   exception's text. A latest table revision that can't be found is refused before the run, instead
-  of training on the revision given. Image Size goes up to 8192, and Extra Arguments refuses
-  `imgsz=`: the size has its own field.
+  of training on the revision given; a run on the latest revision goes into the project of the table
+  given when Project is empty, not the latest revision's. Image Size goes up to 8192, and Extra
+  Arguments refuses `imgsz=`: the size has its own field.
 - **YOLO's page is the request's fields, and stays as it was while you are elsewhere in the Hub.**
   Each field's name on the page is the parameter it sets, and Start Ultralytics YOLO starts the job
   with them as they are (the runtime's `data-start` button); the page takes their defaults and ranges

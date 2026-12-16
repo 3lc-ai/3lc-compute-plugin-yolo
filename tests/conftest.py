@@ -103,6 +103,7 @@ class Table:
     rows: int = 10
     annotations: dict[str, str] = field(default_factory=dict)  #: Its annotation columns, with the type tlc gives each.
     classes: bool = True  #: Its labels name their classes.
+    newest_project: str = ""  #: The project its newest revision is in.
 
     @property
     def columns(self) -> list[str]:
@@ -114,7 +115,7 @@ class Table:
     def latest(self) -> Table:
         if isinstance(self.newest, BaseException):
             raise self.newest
-        return replace(self, url=self.newest)
+        return replace(self, url=self.newest, project_name=self.newest_project)
 
 
 @dataclass
@@ -135,7 +136,8 @@ class Ultralytics:
         nameless: The tables whose labels name no classes.
         best: Training leaves a ``best.pt``.
         results: What a finished training answers (``results_dict``), its final metrics.
-        project: The project every table is in.
+        project: The project every table is in, but those ``projects`` names.
+        projects: The project of a table, by URL, for one in another than ``project``.
         between_batches: Called after each batch, e.g. to stop the job part-way.
         failure: Raised by ``train`` or ``collect`` after the first batch.
     """
@@ -155,6 +157,7 @@ class Ultralytics:
     best: bool = False
     results: dict[str, Any] = field(default_factory=lambda: {"metrics/mAP50(B)": 0.5})
     project: str = "Pets"
+    projects: dict[str, str] = field(default_factory=dict)
     between_batches: Any = None
     failure: BaseException | None = None
 
@@ -162,13 +165,15 @@ class Ultralytics:
         if url not in self.tables:
             message = f"No table at {url}"
             raise FileNotFoundError(message)
+        newest = self.latest.get(url, url)
         return Table(
             url,
-            self.project,
-            self.latest.get(url, url),
+            self.projects.get(url, self.project),
+            newest,
             self.tables[url],
             annotations=self.annotations.get(url, {}),
             classes=url not in self.nameless,
+            newest_project=self.projects.get(newest, self.project) if isinstance(newest, str) else "",
         )
 
     @property
