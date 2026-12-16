@@ -341,11 +341,6 @@
             "default": "",
             "description": "The run's name; empty: a new name",
             "type": "string"
-          },
-          "config_id": {
-            "default": "",
-            "description": "The saved preset the page's form came from, whose last use the run records; leave it empty",
-            "type": "string"
           }
         },
         "required": [

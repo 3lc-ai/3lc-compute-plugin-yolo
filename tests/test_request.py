@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -161,6 +162,13 @@ def test_the_title_starts_with_the_name_of_the_preset_the_form_came_from(
 
 def test_a_preset_is_named_by_its_id_alone() -> None:
     assert "config_id: This is not the id of a saved preset: leave it empty" in _refusal(config_id="../presets/x")
+
+
+def test_the_preset_the_form_came_from_is_the_page_s_and_no_argument_of_the_tool() -> None:
+    assert _request(config_id="pets-baseline").config_id == "pets-baseline"
+    assert "config_id" not in request_tool(YoloRequest).inputSchema["properties"]
+    (tool,) = json.loads((PLUGIN_DIR / "mcp-tools.json").read_text(encoding="utf-8"))["tools"]
+    assert "config_id" not in tool["inputSchema"]["properties"]
 
 
 def test_each_family_names_its_checkpoints_its_own_way() -> None:

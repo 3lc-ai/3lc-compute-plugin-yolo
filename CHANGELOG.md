@@ -81,7 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checkpoint opens as its Model and Size, and its task as Task when its checkpoint names one. A version
   before this one lists a preset saved by this one by its name, and opens it as an empty form.
 - The run body carries the preset's id as `config_id` only while the form is unchanged from it, and a
-  run that ends records it as the preset's last use. The job's title starts with the preset's name.
+  run that ends records it as the preset's last use. The job's title starts with the preset's name. The
+  tool `train_yolo` doesn't take it: only the page sends it.
 
 #### Actions that cannot run yet
 

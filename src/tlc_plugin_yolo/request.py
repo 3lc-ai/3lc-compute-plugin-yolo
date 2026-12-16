@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from typing import Any, ClassVar, Literal, get_args
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
+from pydantic.json_schema import SkipJsonSchema
 from tlc_plugin_sdk.request import WHEN, RunRequest
 from tlc_plugin_sdk.shared.tables import table_label
 from tlc_plugin_sdk.shared.url_utils import stem_of
@@ -255,9 +256,9 @@ class YoloRequest(RunRequest):
     )
     project: str = Field("", description="The 3LC project the run goes into; empty: the train table's project")
     run: str = Field("", description="The run's name; empty: a new name")
-    config_id: str = Field(
-        "",
-        description="The saved preset the page's form came from, whose last use the run records; leave it empty",
+    # Only the page sends it: the schema, and so the tool, leaves it out.
+    config_id: SkipJsonSchema[str] = Field(
+        "", description="The saved preset the page's form came from, whose last use the run records"
     )
 
     @field_validator("extra_args", mode="before")
